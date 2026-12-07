@@ -1,11 +1,37 @@
 {
   // Renovate config for THIS repository (distinct from the consumer-facing
-  // preset in /default.json). Keeps the repo's own GitHub Actions current and
-  // pins them to commit SHAs. The $schema below is the locally vendored copy
+  // preset in /default.json). Keeps workflow dependencies current and
+  // pins GitHub Actions to commit SHAs. The $schema is the locally vendored copy
   // (see vendored.json) rather than the live URL — dogfooding the sync tool.
   "$schema": "../schemas/renovate-schema.json",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"
+  ],
+  "platformAutomerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/[^/]+\\.yml$/"],
+      "matchStrings": [" (?<depName>pip|pip-audit|pytest)==(?<currentValue>[0-9]+(?:\\.[0-9]+)+)"],
+      "datasourceTemplate": "pypi"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge routine updates to tools exercised by PR checks",
+      "matchPackageNames": [
+        "actions/checkout",
+        "actions/setup-node",
+        "actions/setup-python",
+        "actions/dependency-review-action",
+        "github/codeql-action",
+        "pip",
+        "pip-audit",
+        "pytest"
+      ],
+      "matchUpdateTypes": ["digest", "patch", "minor"],
+      "automerge": true
+    }
   ]
 }
