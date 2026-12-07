@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install test dependencies
-        run: python3 -m pip install --upgrade pip==26.3 pytest==9.0.3
+        run: python3 -m pip install --upgrade pip==26.3 pytest==9.2.0
       - name: Run tests
         run: python3 -m pytest tests/ -q
       - name: Verify vendored files are in sync
