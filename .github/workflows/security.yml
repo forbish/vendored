@@ -36,13 +36,13 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
             - name: Initialize CodeQL
-              uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+              uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
               with:
                   languages: python
             - name: Autobuild
-              uses: github/codeql-action/autobuild@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+              uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4
             - name: Analyze
-              uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+              uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
 
     pip-audit:
         runs-on: ubuntu-latest
