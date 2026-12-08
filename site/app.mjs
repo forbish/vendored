@@ -1,5 +1,24 @@
 import { generateFiles } from './setup.mjs';
 
+const theme = document.querySelector('#theme');
+const themeKey = 'vendored-theme';
+try {
+  const saved = localStorage.getItem(themeKey);
+  if (saved === 'light' || saved === 'dark') theme.value = saved;
+} catch {
+  // Theme selection still works if the browser blocks storage.
+}
+document.documentElement.dataset.theme = theme.value;
+theme.addEventListener('change', () => {
+  document.documentElement.dataset.theme = theme.value;
+  try {
+    if (theme.value === 'system') localStorage.removeItem(themeKey);
+    else localStorage.setItem(themeKey, theme.value);
+  } catch {
+    // Leave the selected theme active for this page.
+  }
+});
+
 const form = document.querySelector('#setup');
 const files = document.querySelector('#files');
 const output = document.querySelector('#output');
