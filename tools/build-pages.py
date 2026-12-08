@@ -30,7 +30,7 @@ def main() -> None:
     styles = (site / "style.css").read_text(encoding="utf-8")
     setup = (site / "setup.mjs").read_text(encoding="utf-8")
     app = (site / "app.mjs").read_text(encoding="utf-8")
-    setup_import = "import { generateFiles } from './setup.mjs';\n"
+    setup_import = "import { addFile, generateFiles, importManifest, renovateTargets } from './setup.mjs';\n"
     if not app.startswith(setup_import):
         raise ValueError("Wizard script no longer starts with its setup import")
 

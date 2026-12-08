@@ -49,11 +49,20 @@ h2 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.035em; }
 .inputs { display: grid; grid-template-columns: minmax(max-content, 10rem) minmax(0, 1fr); gap: .85rem 1rem; align-items: center; margin-top: 1.35rem; }
 .inputs [data-sources]:not([hidden]) { display: contents; }
 .inputs label, legend { font-weight: 650; }
-input:not([type=radio], [type=checkbox]), button, select { border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--ink); }
+input:not([type=radio], [type=checkbox]), button, select, textarea { border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--ink); }
 .inputs input, .inputs select { width: 100%; padding: .58rem .7rem; font: .9rem var(--mono); }
 input[aria-invalid=true] { border-color: var(--invalid); }
 input[type=radio], input[type=checkbox] { margin: .2rem 0 0; accent-color: var(--accent); }
 .executable { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; font-size: .9rem; }
+.manifest-import { margin: 1rem 0; }
+.manifest-import summary { cursor: pointer; color: var(--accent); }
+.manifest-import label { display: block; margin: .65rem 0 .25rem; }
+.manifest-import textarea { display: block; width: 100%; padding: .5rem; font: .85rem var(--mono); }
+.manifest-import input { width: 100%; }
+.manifest-list { padding: 0; margin: .75rem 0; list-style: none; border-top: 1px solid var(--line); max-height: 11rem; overflow: auto; }
+.manifest-list li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.manifest-list code { overflow-wrap: anywhere; font-size: .85rem; }
+.manifest-list button { padding: .3rem .55rem; }
 fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 legend { padding: 0; margin-bottom: .5rem; }
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
@@ -75,7 +84,7 @@ code { font-family: var(--mono); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .9rem; }
 .actions .primary { background: var(--accent); color: var(--primary-ink); border-color: var(--accent); min-width: 5rem; }
 .actions .primary:hover:not(:disabled) { background: var(--primary-hover); }
-#status { color: var(--muted); font-size: .83rem; }
+#status, #edit-status, #import-status { color: var(--muted); font-size: .83rem; }
 .apply { margin-top: 1.25rem; }
 .apply p { margin-top: .45rem; color: var(--muted); }
 .apply > div + div { border-left: 1px solid var(--line); padding-left: 1.25rem; }

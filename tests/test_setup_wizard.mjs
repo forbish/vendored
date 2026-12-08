@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateFiles } from '../site/setup.mjs';
+import { addFile, generateFiles, importManifest } from '../site/setup.mjs';
 
 const input = {
   repository: 'actions/checkout',
@@ -107,4 +107,46 @@ test('accepts GitHub tags outside SemVer', () => {
   const [vendor] = JSON.parse(files['vendored.json']).vendors;
   assert.equal(vendor.currentValue, 'snapshot-2026-12-09');
   assert.equal(vendor.versioning, 'loose');
+});
+
+test('imports an existing manifest and adds files across repositories and pins', () => {
+  const original = {
+    $schema: './schemas/custom.json',
+    vendors: [{
+      id: 'existing',
+      depName: input.repository,
+      datasource: 'github-tags',
+      versioning: 'semver',
+      currentValue: input.tag,
+      fetch: { type: 'github-tagged-files', repo: input.repository },
+      files: [{ source: 'LICENSE', target: 'vendor/existing', digest: 'sha256:' + 'a'.repeat(64) }],
+    }],
+  };
+  let manifest = importManifest({ vendors: [] }, JSON.stringify(original));
+  manifest = addFile(manifest, { ...input, target: 'docs/README', source: 'README.md' });
+  manifest = addFile(manifest, { ...input, repository: 'owner/other', target: 'config/settings.json' });
+  manifest = addFile(manifest, { ...input, tag: 'v7.0.2', target: 'vendor/old-pin' });
+  assert.equal(manifest.$schema, original.$schema);
+  assert.equal(manifest.vendors[0].id, 'existing');
+  assert.deepEqual(manifest.vendors[0].files[0], original.vendors[0].files[0]);
+  assert.equal(manifest.vendors[0].files.length, 2);
+  assert.equal(manifest.vendors.length, 3);
+  assert.equal(new Set(manifest.vendors.map(vendor => vendor.id)).size, 3);
+  assert.throws(() => addFile(manifest, { ...input, target: 'vendor/existing' }), { field: 'target' });
+  const files = generateFiles({ ...input, mode: 'self-hosted' }, templates, manifest);
+  assert.deepEqual(JSON.parse(files['vendored.json']), manifest);
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', 'vendor/existing', 'docs/README', 'config/settings.json', 'vendor/old-pin']);
+});
+
+test('merges a pasted manifest into the list without dropping pending files', () => {
+  const queued = addFile({ vendors: [] }, input);
+  const existing = addFile({ vendors: [] }, { ...input, repository: 'owner/another', target: 'vendor/another' });
+  const merged = importManifest(queued, JSON.stringify(existing));
+  assert.deepEqual(merged.vendors.map(vendor => vendor.id), ['owner/another', input.repository]);
+  assert.throws(() => importManifest(queued, '{"vendors":[null]}'));
+  assert.throws(() => importManifest(queued, JSON.stringify({ vendors: [
+    ...existing.vendors, { ...existing.vendors[0], id: 'duplicate-target' },
+  ] })), { field: 'target' });
+  assert.deepEqual(queued.vendors[0].files, [{ source: input.source, target: input.target }]);
 });

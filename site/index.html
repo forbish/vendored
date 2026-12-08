@@ -45,12 +45,23 @@
     </nav>
   </header>
   <main>
-    <p class="intro">Vendored extends Renovate to keep external files such as configs, scripts, and schemas up to date in your Git repository. Set up a file from a GitHub tag, commit, release asset, or direct URL.</p>
+    <p class="intro">Vendored extends Renovate to keep external files such as configs, scripts, and schemas up to date in your Git repository. Build a list from GitHub tags, commits, release assets, and direct URLs.</p>
     <noscript><p>Enable JavaScript to generate files, or follow the <a href="https://github.com/forbish/vendored#quick-start">manual quick start</a>.</p></noscript>
     <div class="workspace">
       <section class="panel" aria-labelledby="configuration">
         <h2 id="configuration">Configuration</h2>
-        <form id="setup" autocomplete="off">
+        <details class="manifest-import">
+          <summary>Import an existing vendored.json</summary>
+          <label for="manifest-text">Paste the manifest</label>
+          <textarea id="manifest-text" rows="4" spellcheck="false"></textarea>
+          <div class="actions">
+            <button type="button" id="import-manifest">Import JSON</button>
+          </div>
+          <label for="manifest-file">Or choose a JSON file</label>
+          <input id="manifest-file" type="file" accept=".json,application/json">
+          <p id="import-status" role="status"></p>
+        </details>
+        <form id="setup" autocomplete="off" novalidate>
           <div class="inputs">
             <label for="source-type">Source type</label>
             <select id="source-type" name="sourceType" disabled>
@@ -93,10 +104,14 @@
             <input id="branch" name="branch" value="main" spellcheck="false" required>
           </div>
           <label class="executable"><input type="checkbox" name="executable"> Make the local file executable</label>
-          <fieldset data-sources="github-tagged-files github-ref-files github-release-asset">
+          <div class="actions">
+            <button type="submit" class="primary">Add file</button>
+            <span id="edit-status" role="status"></span>
+          </div>
+          <fieldset id="renovate-mode">
             <legend>Renovate mode</legend>
             <div class="modes">
-              <label><input type="radio" name="mode" value="manual" checked><span><strong>Manual</strong><small>Update the pin yourself.</small></span></label>
+              <label><input type="radio" name="mode" value="manual" checked><span><strong>Manual</strong><small>Update sources yourself.</small></span></label>
               <label><input type="radio" name="mode" value="hosted"><span><strong>Hosted</strong><small>Mend opens pin PRs. Refresh the file locally.</small></span></label>
               <label><input type="radio" name="mode" value="self-hosted"><span><strong>Self-hosted</strong><small>Your runner refreshes files in the PR.</small></span></label>
             </div>
@@ -105,6 +120,7 @@
       </section>
       <section class="panel preview" aria-labelledby="preview">
         <h2 id="preview">Preview</h2>
+        <ul class="manifest-list" id="manifest-list" aria-label="Files in vendored.json" hidden></ul>
         <div class="files" id="files" role="group" aria-label="Generated files"></div>
         <p class="path" id="output-path"></p>
         <pre class="code" tabindex="0" aria-label="Generated file contents"><code id="output">Open the built wizard to generate files.</code></pre>
@@ -118,16 +134,18 @@
     <section class="panel apply" aria-labelledby="apply">
       <div>
         <h2 id="apply">Apply in your repository</h2>
-        <p>From the repo root, install Vendored with Python 3.10 or newer available.</p>
+        <ol>
+          <li>From the repository root, run this installer with Python 3.10 or newer. It creates or refreshes <code>./tools/sync-vendored.py</code>, makes it executable, and scaffolds any missing setup files. It also adds the Vendored preset to compatible Renovate configs.</li>
+        </ol>
         <pre class="code" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh</code></pre>
       </div>
       <div>
-        <ol>
-          <li>Save the generated files at the displayed paths. If you already have a manifest or Renovate config, merge the entries into it.</li>
+        <ol start="2">
+          <li>Update the files at the paths shown in Preview. Replace the empty <code>vendored.json</code> created in step 1, or import your existing manifest first and save the reviewed merge. For workflows and Renovate config, add missing files and merge changes into existing files. Keep your unrelated settings.</li>
           <li>Run <code>python3 tools/sync-vendored.py</code> and <code>python3 tools/sync-vendored.py --check</code>.</li>
-          <li>Commit the setup, updated manifest and vendored file together.</li>
+          <li>Review the diff and commit the setup, updated manifest, and vendored files together.</li>
+          <li id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></li>
         </ol>
-        <p id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></p>
       </div>
     </section>
   </main>

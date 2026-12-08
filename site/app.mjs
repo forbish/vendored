@@ -1,4 +1,4 @@
-import { generateFiles } from './setup.mjs';
+import { addFile, generateFiles, importManifest, renovateTargets } from './setup.mjs';
 
 const theme = document.querySelector('#theme');
 const themeKey = 'vendored-theme';
@@ -35,6 +35,12 @@ theme.addEventListener('click', () => {
 const form = document.querySelector('#setup');
 const sourceType = form.elements.sourceType;
 const sourceFields = form.querySelectorAll('[data-sources]');
+const renovateMode = document.querySelector('#renovate-mode');
+const list = document.querySelector('#manifest-list');
+const editStatus = document.querySelector('#edit-status');
+const manifestText = document.querySelector('#manifest-text');
+const manifestFile = document.querySelector('#manifest-file');
+const importStatus = document.querySelector('#import-status');
 const files = document.querySelector('#files');
 const output = document.querySelector('#output');
 const outputPath = document.querySelector('#output-path');
@@ -44,11 +50,12 @@ const download = document.querySelector('#download');
 const help = document.querySelector('#mode-help');
 const helpLink = help.querySelector('a');
 const modeHelp = {
-  manual: 'Change the pin in vendored.json and run sync whenever you want to update.',
-  hosted: 'Install the Mend Renovate app. Run sync and commit the refreshed file on each pin PR.',
-  'self-hosted': 'Set the RENOVATE_TOKEN repository secret, then run the Renovate workflow.',
+  manual: 'Manual sync works without Renovate. For automatic update PRs, enable hosted or self-hosted Renovate for this repository.',
+  hosted: 'To enable automatic update PRs, install the Mend Renovate GitHub App and grant it access to this repository. Run sync on each pin PR.',
+  'self-hosted': 'To enable automatic update PRs, configure the self-hosted Renovate workflow and its RENOVATE_TOKEN secret, then run the workflow.',
 };
 const templates = JSON.parse(document.querySelector('#wizard-templates').textContent);
+let manifest = { $schema: templates.manifestSchema, vendors: [] };
 let generated = {};
 let selected = 'vendored.json';
 
@@ -76,28 +83,57 @@ function selectFile(path) {
   status.textContent = '';
 }
 
-function render() {
-  form.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
-  const settings = Object.fromEntries(
+function readSettings() {
+  return Object.fromEntries(
     Array.from(new FormData(form), ([key, value]) => [key, value.trim()]),
   );
+}
+
+function renderList() {
+  list.replaceChildren();
+  for (const vendor of manifest.vendors) {
+    for (const file of vendor.files) {
+      const row = document.createElement('li');
+      const label = document.createElement('code');
+      label.textContent = file.target;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove ${file.target}`);
+      remove.addEventListener('click', () => {
+        manifest = { ...manifest, vendors: manifest.vendors.map(entry => entry === vendor
+          ? { ...entry, files: entry.files.filter(item => item !== file) }
+          : entry).filter(entry => entry.files.length) };
+        manifestChanged(`Removed ${file.target} from the list.`);
+        form.elements.target.focus();
+      });
+      row.append(label, remove);
+      list.append(row);
+    }
+  }
+  list.hidden = !list.children.length;
+}
+
+function render() {
+  const settings = readSettings();
   for (const field of sourceFields) {
     field.hidden = !field.dataset.sources.split(' ').includes(settings.sourceType);
   }
-  if (settings.sourceType === 'url-files') {
+  renovateMode.hidden = settings.sourceType === 'url-files' && renovateTargets(manifest).length === 0;
+  if (renovateMode.hidden) {
     help.textContent = 'Direct URLs use a checksum and manual updates. Review the downloaded file and checksum together after syncing.';
   } else {
     help.replaceChildren(modeHelp[settings.mode] + ' ', helpLink);
   }
   files.replaceChildren();
   try {
-    generated = generateFiles(settings, templates);
+    if (manifest.vendors.length === 0) throw new Error('Add a file or import your manifest to generate setup files.');
+    generated = generateFiles(settings, templates, manifest);
   } catch (error) {
     generated = {};
-    if (error.field) form.elements[error.field].setAttribute('aria-invalid', 'true');
     outputPath.textContent = '';
-    output.textContent = 'Complete the configuration to preview your files.';
-    status.textContent = error.field ? error.message : 'The setup templates could not generate these files.';
+    output.textContent = error.message;
+    status.textContent = '';
     copy.disabled = download.disabled = true;
     return;
   }
@@ -115,9 +151,53 @@ function render() {
   copy.disabled = download.disabled = false;
 }
 
-form.addEventListener('submit', event => event.preventDefault());
+function manifestChanged(message) {
+  renderList();
+  render();
+  editStatus.textContent = message;
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  form.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+  const settings = readSettings();
+  try {
+    manifest = addFile(manifest, settings);
+    manifestChanged(`Added ${settings.target}.`);
+  } catch (error) {
+    editStatus.textContent = error.message;
+    if (error.field) {
+      const input = form.elements[error.field];
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+  }
+});
+
+function loadManifest(text) {
+  try {
+    manifest = importManifest(manifest, text);
+    manifestChanged('');
+    importStatus.textContent = 'Manifest imported.';
+  } catch (error) {
+    importStatus.textContent = error.message;
+  }
+}
+
+document.querySelector('#import-manifest').addEventListener('click', () => loadManifest(manifestText.value));
+manifestFile.addEventListener('change', async () => {
+  if (!manifestFile.files.length) return;
+  try {
+    loadManifest(await manifestFile.files[0].text());
+  } catch {
+    importStatus.textContent = 'Could not read the selected file.';
+  }
+  manifestFile.value = '';
+});
+
 form.addEventListener('input', event => {
-  if (event.target !== sourceType) render();
+  event.target.removeAttribute('aria-invalid');
+  if (event.target.name === 'branch' || event.target.name === 'mode') render();
 });
 sourceType.addEventListener('change', render);
 sourceType.disabled = false;
