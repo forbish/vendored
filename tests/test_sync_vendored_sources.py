@@ -261,6 +261,12 @@ def test_load_manifest_rejects_target_paths_outside_repo(tmp_path: Path) -> None
         load_manifest(manifest_path)
 
 
+@pytest.mark.parametrize("target", [".git/missing", "submodule/.GIT/missing"])
+def test_resolve_target_rejects_git_metadata(tmp_path: Path, target: str) -> None:
+    with pytest.raises(ValueError, match="Git metadata"):
+        module.resolve_target(tmp_path, Path(target))
+
+
 def test_load_manifest_rejects_source_paths_outside_upstream_ref(
     tmp_path: Path,
 ) -> None:
@@ -593,7 +599,8 @@ def test_sync_vendor_writes_release_asset_and_sets_executable_bit(
     assert target.stat().st_mode & stat.S_IXUSR
 
 
-def test_sync_vendor_write_mode_rejects_missing_declared_target(tmp_path: Path) -> None:
+@pytest.mark.parametrize("check", [False, True])
+def test_sync_vendor_handles_missing_declared_target(tmp_path: Path, check: bool) -> None:
     repo_root = tmp_path / "repo"
     manifest_path = repo_root / "vendored.json"
     write_json(
@@ -629,13 +636,18 @@ def test_sync_vendor_write_mode_rejects_missing_declared_target(tmp_path: Path) 
         called = True
         return FakeResponse(b"fresh\n")
 
-    with pytest.raises(SyncError, match="missing target"):
+    target = repo_root / "stacks/compute/devops/config/komodo-core/core.config.example.toml"
+    if check:
+        with pytest.raises(DriftError, match="drift detected, missing"):
+            sync_vendor(repo_root, manifest.vendor("komodo"), check=True, urlopen=fake_urlopen)
+        assert not called
+        assert not target.parent.exists()
+    else:
         sync_vendor(
             repo_root, manifest.vendor("komodo"), check=False, urlopen=fake_urlopen
         )
-
-    assert called is False
-    assert not (repo_root / "stacks/compute/devops/config/komodo-core").exists()
+        assert target.read_bytes() == b"fresh\n"
+        assert load_manifest(manifest_path).vendor("komodo").files[0].digest_source
 
 
 def test_sync_vendor_check_detects_content_drift(tmp_path: Path) -> None:
@@ -1378,19 +1390,21 @@ def test_check_validates_new_pin_against_upstream(tmp_path: Path, legacy: bool) 
 
 
 @pytest.mark.parametrize("failure", ["download", "replace"])
+@pytest.mark.parametrize("existing_target", [False, True])
 def test_failed_multi_file_sync_restores_targets_and_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, existing_target: bool
 ) -> None:
     old = b"old\n"
     payload = _github_manifest_with_digest(old)
     files = payload["vendors"][0]["files"]
-    files.append({**files[0], "source": "other.toml", "target": "stacks/other.toml"})
+    files.append({**files[0], "source": "other.toml", "target": "new/sub/other.toml"})
     path = tmp_path / "vendored.json"
     write_json(path, payload)
     before = path.read_bytes()
     first, second = (tmp_path / file["target"] for file in files)
     touch(first, old)
-    touch(second, old)
+    if existing_target:
+        touch(second, old)
 
     def upstream(url: str) -> FakeResponse:
         if failure == "download" and url.endswith("/other.toml"):
@@ -1407,12 +1421,22 @@ def test_failed_multi_file_sync_restores_targets_and_manifest(
 
         monkeypatch.setattr(Path, "replace", fail_manifest_replace)
 
-    with pytest.raises((SyncError, PermissionError)):
+    error, message = (
+        (SyncError, "failed to fetch") if failure == "download" else (PermissionError, "manifest is locked")
+    )
+    with pytest.raises(error, match=message):
         sync_vendor(tmp_path, load_manifest(path).vendor("komodo"), check=False, urlopen=upstream)
-    assert first.read_bytes() == second.read_bytes() == old
+    assert first.read_bytes() == old
+    if existing_target:
+        assert second.read_bytes() == old
+        assert sorted(p.name for p in second.parent.iterdir()) == ["other.toml"]
+    else:
+        assert not (tmp_path / "new").exists()
     assert path.read_bytes() == before
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["stacks", "vendored.json"]
-    assert sorted(p.name for p in first.parent.iterdir()) == ["cfg.toml", "other.toml"]
+    assert {p.name for p in tmp_path.iterdir()} == (
+        {"new", "stacks", "vendored.json"} if existing_target else {"stacks", "vendored.json"}
+    )
+    assert sorted(p.name for p in first.parent.iterdir()) == ["cfg.toml"]
 
 
 def test_fetch_retries_on_transient_url_error(
@@ -1643,7 +1667,7 @@ def test_write_bootstrap_creates_files(tmp_path: Path) -> None:
     assert actions[renovate] == "wrote"
     assert actions[workflow] == "wrote"
     assert "github>forbish/vendored" in renovate.read_text()
-    assert '"matchManagers": ["custom.jsonata"]' in renovate.read_text()
+    assert "postUpgradeTasks" not in renovate.read_text()
     assert "sync-vendored.py --check" in workflow.read_text()
 
 
