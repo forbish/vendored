@@ -29,7 +29,7 @@ python3 tools/sync-vendored.py --check # Check local files against stored digest
 python3 tools/sync-vendored.py --help  # Selectors, alternate manifests, and setup commands
 ```
 
-`--check` falls back to fetching a source when its file entry has no stored digest. A stored digest checks the local bytes. Include the synced files and refreshed digests whenever changing an upstream version. For authenticated GitHub requests, set `GITHUB_TOKEN`, `RENOVATE_TOKEN`, or `GH_TOKEN`.
+`--check` verifies URL files against their stored digests. For GitHub sources it skips the network only when the stored digest was recorded for the current download URL. Older manifests and changed pins are verified upstream. Run sync to record refreshed digests and their source URLs before committing an upstream change. For authenticated GitHub requests, set `GITHUB_TOKEN`, `RENOVATE_TOKEN`, or `GH_TOKEN`.
 
 ## Automate updates with Renovate
 

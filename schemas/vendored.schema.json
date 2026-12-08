@@ -227,6 +227,11 @@
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
+        "digestSource": {
+          "description": "Download URL associated with a GitHub file digest, recorded by sync.",
+          "type": "string",
+          "format": "uri"
+        },
         "target": {
           "type": "string",
           "minLength": 1
@@ -235,18 +240,19 @@
           "type": "boolean"
         }
       },
+      "dependentRequired": { "digestSource": ["digest"] },
       "allOf": [
         {
           "if": { "required": ["url"] },
           "then": {
             "required": ["digest"],
-            "properties": { "source": false }
+            "properties": { "source": false, "digestSource": false }
           }
         },
         {
           "if": { "required": ["source"] },
           "then": {
-            "properties": { "url": false, "digest": false }
+            "properties": { "url": false }
           }
         }
       ]

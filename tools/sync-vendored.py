@@ -6,13 +6,16 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import stat
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import TracebackType
@@ -111,6 +114,7 @@ class VendorFile:
     source: str | None = None
     url: str | None = None
     digest: str | None = None
+    digest_source: str | None = None
     executable: bool = False
 
 
@@ -146,6 +150,7 @@ class SyncPlanItem:
     target: Path
     executable: bool = False
     digest: str | None = None
+    digest_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -321,6 +326,10 @@ def parse_vendor_files(
                 source=source,
                 url=file_url,
                 digest=file_digest,
+                digest_source=optional_string(
+                    file_object.get("digestSource"),
+                    f"vendors[{index}].files[{file_index}].digestSource",
+                ),
                 executable=executable,
             )
         )
@@ -435,7 +444,7 @@ def plan_vendor_sync(vendor: Vendor) -> list[SyncPlanItem]:
         raise ValueError(f"unsupported fetch type: {vendor.fetch.type}")
 
     return [
-        SyncPlanItem(url, file.target, executable=file.executable, digest=file.digest)
+        SyncPlanItem(url, file.target, file.executable, file.digest, file.digest_source)
         for url, file in zip(urls, vendor.files, strict=True)
     ]
 
@@ -481,21 +490,20 @@ def sha256_digest_path(path: Path, chunk_size: int = 65536) -> str:
     return "sha256:" + h.hexdigest()
 
 
-def _fetch_to_temp(
-    url: str, dest: Path, urlopen: UrlOpen, chunk_size: int = 65536
-) -> tuple[Path, str]:
-    tmp = dest.with_name(dest.name + ".sync-tmp")
+def _fetch_digest(url: str, urlopen: UrlOpen, output: Path | None = None) -> str:
     last_exc: urllib.error.URLError | None = None
     for attempt in range(MAX_FETCH_ATTEMPTS):
         try:
             h = hashlib.sha256()
-            with urlopen(url) as response, tmp.open("wb") as f:
-                while chunk := response.read(chunk_size):
+            with urlopen(url) as response, (
+                output.open("wb") if output is not None else nullcontext()
+            ) as f:
+                while chunk := response.read(65536):
                     h.update(chunk)
-                    f.write(chunk)
-            return tmp, "sha256:" + h.hexdigest()
+                    if f is not None:
+                        f.write(chunk)
+            return "sha256:" + h.hexdigest()
         except urllib.error.URLError as exc:
-            tmp.unlink(missing_ok=True)
             last_exc = exc
             client_error = (
                 isinstance(exc, urllib.error.HTTPError)
@@ -505,30 +513,64 @@ def _fetch_to_temp(
             if client_error or attempt + 1 >= MAX_FETCH_ATTEMPTS:
                 raise SyncError(f"failed to fetch {url}: {exc}") from exc
             time.sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            raise
     raise SyncError(f"failed to fetch {url}: {last_exc}")
 
 
-def _update_manifest_digests(
-    repo_root: Path,
+def _stage_file(target: Path, staging: ExitStack) -> Path:
+    directory = Path(tempfile.mkdtemp(prefix=".vendored-", dir=target.parent))
+    staging.callback(shutil.rmtree, directory)
+    return directory / "new"
+
+
+def _stage_manifest_digests(
+    manifest_path: Path,
     vendor_id: str,
-    digest_updates: dict[str, str],
-    manifest_path: Path | None = None,
-) -> None:
-    manifest_path = manifest_path or repo_root / MANIFEST_PATH
+    digest_updates: dict[str, tuple[str, str | None]],
+    staging: ExitStack,
+) -> Path:
     raw = json.loads(manifest_path.read_text())
     for vendor_entry in raw["vendors"]:
         if vendor_entry["id"] == vendor_id:
             for file_entry in vendor_entry["files"]:
                 target = file_entry.get("target")
                 if target in digest_updates:
-                    file_entry["digest"] = digest_updates[target]
+                    digest, source = digest_updates[target]
+                    file_entry["digest"] = digest
+                    if source is not None:
+                        file_entry["digestSource"] = source
             break
-    tmp = manifest_path.with_name(manifest_path.name + ".sync-tmp")
+    tmp = _stage_file(manifest_path, staging)
     tmp.write_text(json.dumps(raw, indent=2) + "\n")
-    tmp.replace(manifest_path)
+    shutil.copymode(manifest_path, tmp)
+    return tmp
+
+
+def _publish_files(replacements: dict[Path, Path], staging: ExitStack) -> None:
+    backups: dict[Path, Path] = {}
+    for target, replacement in replacements.items():
+        backup = replacement.with_name("original")
+        try:
+            os.link(target, backup)
+        except OSError:
+            shutil.copy2(target, backup)
+        backups[target] = backup
+
+    applied: list[Path] = []
+    try:
+        for target, replacement in replacements.items():
+            replacement.replace(target)
+            applied.append(target)
+    except BaseException as exc:
+        failures = []
+        for target in reversed(applied):
+            try:
+                backups[target].replace(target)
+            except OSError as restore_error:
+                failures.append(f"{target}: {restore_error} (backup: {backups[target]})")
+        if failures:
+            staging.pop_all()
+            raise SyncError(f"{exc}; rollback failed: " + "; ".join(failures)) from exc
+        raise
 
 
 def _check_target(target: Path, item: SyncPlanItem, vendor_id: str, digest: str) -> None:
@@ -548,39 +590,58 @@ def sync_vendor(
     urlopen: UrlOpen = default_urlopen,
     manifest_path: Path | None = None,
 ) -> list[Path]:
-    updated: list[Path] = []
-    digest_updates: dict[str, str] = {}
-    for item in plan_vendor_sync(vendor):
-        target = resolve_target(repo_root, item.target)
-        ensure_target_exists(target, item.target, vendor.id, check=check)
-        if check and item.digest is not None:
-            _check_target(target, item, vendor.id, item.digest)
-            continue
-        fetched_tmp, fetched_digest = _fetch_to_temp(item.url, target, urlopen)
-        tmp_consumed = False
-        try:
-            if check:
-                _check_target(target, item, vendor.id, fetched_digest)
-                continue
+    manifest_path = (manifest_path or repo_root / MANIFEST_PATH).resolve()
+    replacements: dict[Path, Path] = {}
+    digest_updates: dict[str, tuple[str, str | None]] = {}
+    with ExitStack() as locks, ExitStack() as staging:
+        if not check:
+            lock = manifest_path.with_name(manifest_path.name + ".sync-lock")
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise SyncError(f"another sync holds {lock}") from exc
+            locks.callback(lock.rmdir)
 
-            if sha256_digest_path(target) != fetched_digest:
+        for item in plan_vendor_sync(vendor):
+            target = resolve_target(repo_root, item.target)
+            ensure_target_exists(target, item.target, vendor.id, check=check)
+            source = item.url if vendor.fetch.type != "url-files" else None
+            if check:
+                expected_digest = item.digest
+                if expected_digest is None or (
+                    source is not None and source != item.digest_source
+                ):
+                    expected_digest = _fetch_digest(item.url, urlopen)
+                    if item.digest is not None and item.digest != expected_digest:
+                        raise DriftError(f"{vendor.id}: digest drift for {item.target.as_posix()}")
+                _check_target(target, item, vendor.id, expected_digest)
+                continue
+            if target == manifest_path:
+                raise SyncError(f"{vendor.id}: target is the manifest: {item.target}")
+
+            fetched_tmp = _stage_file(target, staging)
+            fetched_digest = _fetch_digest(item.url, urlopen, fetched_tmp)
+            content_changed = sha256_digest_path(target) != fetched_digest
+            mode_changed = item.executable and not is_executable(target)
+            if content_changed or mode_changed:
+                if not content_changed:
+                    shutil.copystat(target, fetched_tmp)
                 if item.executable:
                     apply_executable_mode(fetched_tmp)
-                fetched_tmp.replace(target)
-                tmp_consumed = True
-                updated.append(target)
-            elif item.executable and not is_executable(target):
-                apply_executable_mode(target)
-                updated.append(target)
-            if fetched_digest != item.digest:
-                digest_updates[item.target.as_posix()] = fetched_digest
-        finally:
-            if not tmp_consumed:
+                replacements[target] = fetched_tmp
+            else:
                 fetched_tmp.unlink(missing_ok=True)
-    if digest_updates:
-        _update_manifest_digests(repo_root, vendor.id, digest_updates, manifest_path)
-        updated.append(manifest_path or repo_root / MANIFEST_PATH)
-    return updated
+            if fetched_digest != item.digest or (
+                source is not None and source != item.digest_source
+            ):
+                digest_updates[item.target.as_posix()] = (fetched_digest, source)
+
+        if digest_updates:
+            replacements[manifest_path] = _stage_manifest_digests(
+                manifest_path, vendor.id, digest_updates, staging
+            )
+        _publish_files(replacements, staging)
+    return list(replacements)
 
 
 STARTER_MANIFEST = """{
@@ -797,8 +858,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Check for vendored drift without rewriting files. "
-            "Compares the local file hash against the stored digest offline; "
-            "fetches from upstream only when no digest is stored yet."
+            "Checks stored digests offline for URL files and unchanged GitHub "
+            "pins. Verifies legacy or changed GitHub pins upstream."
         ),
     )
     return parser
