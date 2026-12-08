@@ -5,15 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Extend Renovate to track external files in your Git repository.">
   <title>Vendored</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.mjs"></script>
+  <!-- wizard-styles -->
 </head>
 <body>
   <header>
     <h1>
       <a class="brand" href="./">
         <svg viewBox="0 0 32 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 4v24M9 10h4v12H9m14-12h-4v12h4"/>
+          <path d="M3 4v24M12 10h3v12h-3m11-12h-4v12h4"/>
           <g class="brand-source">
             <path d="M29 16v16"/>
             <g fill="currentColor" stroke="none">
@@ -54,7 +53,7 @@
         <form id="setup" autocomplete="off">
           <div class="inputs">
             <label for="source-type">Source type</label>
-            <select id="source-type" name="sourceType">
+            <select id="source-type" name="sourceType" disabled>
               <option value="github-tagged-files">File at a GitHub tag</option>
               <option value="github-ref-files">File at a GitHub commit</option>
               <option value="github-release-asset">GitHub release asset</option>
@@ -108,7 +107,7 @@
         <h2 id="preview">Preview</h2>
         <div class="files" id="files" role="group" aria-label="Generated files"></div>
         <p class="path" id="output-path"></p>
-        <pre class="code" tabindex="0" aria-label="Generated file contents"><code id="output">Loading templates…</code></pre>
+        <pre class="code" tabindex="0" aria-label="Generated file contents"><code id="output">Open the built wizard to generate files.</code></pre>
         <div class="actions">
           <button type="button" class="primary" id="copy" disabled>Copy</button>
           <button type="button" id="download" disabled>Download</button>
@@ -132,5 +131,6 @@
       </div>
     </section>
   </main>
+  <!-- wizard-app -->
 </body>
 </html>

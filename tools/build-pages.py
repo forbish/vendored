@@ -3,7 +3,6 @@
 import argparse
 import json
 import runpy
-import shutil
 from pathlib import Path
 
 
@@ -26,10 +25,24 @@ def main() -> None:
         "runner": (examples / "renovate-runner.json").read_text(encoding="utf-8"),
         "renovateWorkflow": (examples / "renovate-workflow.yml").read_text(encoding="utf-8"),
     }
+    site = root / "site"
+    html = (site / "index.html").read_text(encoding="utf-8")
+    styles = (site / "style.css").read_text(encoding="utf-8")
+    setup = (site / "setup.mjs").read_text(encoding="utf-8")
+    app = (site / "app.mjs").read_text(encoding="utf-8")
+    setup_import = "import { generateFiles } from './setup.mjs';\n"
+    if not app.startswith(setup_import):
+        raise ValueError("Wizard script no longer starts with its setup import")
+
+    data = json.dumps(templates).replace("<", "\\u003c")
+    scripts = (
+        f'<script type="application/json" id="wizard-templates">{data}</script>\n'
+        f'<script type="module">\n{setup}\n{app.removeprefix(setup_import)}</script>'
+    )
+    html = html.replace("<!-- wizard-styles -->", f"<style>\n{styles}</style>")
+    html = html.replace("<!-- wizard-app -->", scripts)
     output.mkdir(parents=True, exist_ok=True)
-    for filename in ("index.html", "style.css", "setup.mjs", "app.mjs"):
-        shutil.copyfile(root / "site" / filename, output / filename)
-    (output / "templates.json").write_text(json.dumps(templates) + "\n", encoding="utf-8")
+    (output / "index.html").write_text(html, encoding="utf-8")
 
 
 if __name__ == "__main__":

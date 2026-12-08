@@ -33,6 +33,7 @@ theme.addEventListener('click', () => {
 });
 
 const form = document.querySelector('#setup');
+const sourceType = form.elements.sourceType;
 const sourceFields = form.querySelectorAll('[data-sources]');
 const files = document.querySelector('#files');
 const output = document.querySelector('#output');
@@ -47,7 +48,7 @@ const modeHelp = {
   hosted: 'Install the Mend Renovate app. Run sync and commit the refreshed file on each pin PR.',
   'self-hosted': 'Set the RENOVATE_TOKEN repository secret, then run the Renovate workflow.',
 };
-let templates;
+const templates = JSON.parse(document.querySelector('#wizard-templates').textContent);
 let generated = {};
 let selected = 'vendored.json';
 
@@ -88,7 +89,6 @@ function render() {
   } else {
     help.replaceChildren(modeHelp[settings.mode] + ' ', helpLink);
   }
-  if (!templates) return;
   files.replaceChildren();
   try {
     generated = generateFiles(settings, templates);
@@ -116,7 +116,11 @@ function render() {
 }
 
 form.addEventListener('submit', event => event.preventDefault());
-form.addEventListener('input', render);
+form.addEventListener('input', event => {
+  if (event.target !== sourceType) render();
+});
+sourceType.addEventListener('change', render);
+sourceType.disabled = false;
 copy.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(generated[selected]);
@@ -135,11 +139,4 @@ download.addEventListener('click', () => {
   status.textContent = `Save to ${selected}.`;
 });
 
-try {
-  const response = await fetch('./templates.json');
-  if (!response.ok) throw new Error('Templates unavailable');
-  templates = await response.json();
-  render();
-} catch {
-  output.textContent = 'Setup templates could not load. Reload the page or use the documentation.';
-}
+render();
