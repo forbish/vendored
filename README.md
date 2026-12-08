@@ -1,6 +1,6 @@
 # Vendored
 
-Keep exact copies of upstream files in Git. `vendored.json` records where each file comes from and where it belongs. The sync tool fetches the pinned bytes, and Renovate can open PRs that update the pin and the files together.
+Vendored extends Renovate to track external files in your Git repository, including configs, scripts, schemas, and release assets. Declare each source and destination in `vendored.json`. The sync tool copies the pinned bytes and checks for drift. Renovate can propose new GitHub pins, and a self-hosted runner can refresh the files in the same PR. The sync tool also supports direct URLs with pinned checksums.
 
 ## Quick start
 
