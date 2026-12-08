@@ -2,24 +2,38 @@ import { generateFiles } from './setup.mjs';
 
 const theme = document.querySelector('#theme');
 const themeKey = 'vendored-theme';
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const page = document.documentElement;
 try {
   const saved = localStorage.getItem(themeKey);
-  if (saved === 'light' || saved === 'dark') theme.value = saved;
+  if (saved === 'light' || saved === 'dark') page.dataset.theme = saved;
 } catch {
   // Theme selection still works if the browser blocks storage.
 }
-document.documentElement.dataset.theme = theme.value;
-theme.addEventListener('change', () => {
-  document.documentElement.dataset.theme = theme.value;
+
+function updateThemeButton() {
+  const current = page.dataset.theme ?? (systemTheme.matches ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
+  theme.dataset.next = next;
+  theme.title = `Switch to ${next} mode`;
+  theme.setAttribute('aria-label', theme.title);
+}
+
+updateThemeButton();
+theme.hidden = false;
+systemTheme.addEventListener('change', updateThemeButton);
+theme.addEventListener('click', () => {
+  page.dataset.theme = theme.dataset.next;
+  updateThemeButton();
   try {
-    if (theme.value === 'system') localStorage.removeItem(themeKey);
-    else localStorage.setItem(themeKey, theme.value);
+    localStorage.setItem(themeKey, page.dataset.theme);
   } catch {
     // Leave the selected theme active for this page.
   }
 });
 
 const form = document.querySelector('#setup');
+const sourceFields = form.querySelectorAll('[data-sources]');
 const files = document.querySelector('#files');
 const output = document.querySelector('#output');
 const outputPath = document.querySelector('#output-path');
@@ -62,12 +76,19 @@ function selectFile(path) {
 }
 
 function render() {
-  if (!templates) return;
   form.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
   const settings = Object.fromEntries(
     Array.from(new FormData(form), ([key, value]) => [key, value.trim()]),
   );
-  help.replaceChildren(modeHelp[settings.mode] + ' ', helpLink);
+  for (const field of sourceFields) {
+    field.hidden = !field.dataset.sources.split(' ').includes(settings.sourceType);
+  }
+  if (settings.sourceType === 'url-files') {
+    help.textContent = 'Direct URLs use a checksum and manual updates. Review the downloaded file and checksum together after syncing.';
+  } else {
+    help.replaceChildren(modeHelp[settings.mode] + ' ', helpLink);
+  }
+  if (!templates) return;
   files.replaceChildren();
   try {
     generated = generateFiles(settings, templates);

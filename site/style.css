@@ -33,11 +33,12 @@ header {
 header a { color: var(--ink); text-decoration: none; }
 header a:hover { text-decoration: underline; }
 nav { display: flex; align-items: center; gap: clamp(.8rem, 3vw, 2.5rem); }
-.theme { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
-.theme select { font: inherit; padding: .34rem .45rem; }
+.theme { width: 2.5rem; height: 2.5rem; padding: .5rem; }
+.theme svg { display: none; width: 100%; height: 100%; }
+.theme[data-next=light] .theme-sun, .theme[data-next=dark] .theme-moon { display: block; }
 .brand { display: inline-flex; align-items: center; gap: .7rem; font-size: 1.35rem; font-weight: 800; letter-spacing: -.035em; }
-.brand svg { width: 1.85rem; height: 1.5rem; flex: none; }
-.brand-transfer { stroke: var(--accent); }
+.brand svg { width: 1.85rem; height: 1.75rem; flex: none; }
+.brand-source { color: var(--accent); }
 main { width: min(1360px, calc(100% - 2.5rem)); margin: 1.65rem auto 2.5rem; }
 h1, h2, p { margin: 0; }
 h1 { font: inherit; }
@@ -46,11 +47,13 @@ h2 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -.035em; }
 .workspace, .apply { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 .panel { padding: 1.25rem; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 13px; }
 .inputs { display: grid; grid-template-columns: minmax(max-content, 10rem) minmax(0, 1fr); gap: .85rem 1rem; align-items: center; margin-top: 1.35rem; }
+.inputs [data-sources]:not([hidden]) { display: contents; }
 .inputs label, legend { font-weight: 650; }
-input:not([type=radio]), button, select { border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--ink); }
-input:not([type=radio]) { width: 100%; padding: .58rem .7rem; font: .9rem var(--mono); }
+input:not([type=radio], [type=checkbox]), button, select { border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.inputs input, .inputs select { width: 100%; padding: .58rem .7rem; font: .9rem var(--mono); }
 input[aria-invalid=true] { border-color: var(--invalid); }
-input[type=radio] { margin: .2rem 0 0; accent-color: var(--accent); }
+input[type=radio], input[type=checkbox] { margin: .2rem 0 0; accent-color: var(--accent); }
+.executable { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; font-size: .9rem; }
 fieldset { border: 0; padding: 0; margin: 1.25rem 0 0; min-width: 0; }
 legend { padding: 0; margin-bottom: .5rem; }
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }

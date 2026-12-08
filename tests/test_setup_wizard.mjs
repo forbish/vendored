@@ -24,7 +24,7 @@ test('generates a manifest and drift workflow for the selected default branch', 
   assert.deepEqual(Object.keys(files), ['vendored.json', '.github/workflows/vendored-sync.yml']);
   assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
     id: 'actions/checkout',
-    datasource: 'github-releases',
+    datasource: 'github-tags',
     depName: 'actions/checkout',
     versioning: 'semver',
     currentValue: 'v7.0.1',
@@ -49,7 +49,7 @@ test('selects hosted or self-hosted files and tracks the exact target', () => {
 test('rejects invalid input before exposing files', () => {
   for (const change of [
     { repository: 'https://github.com/actions/checkout' },
-    { tag: 'main' },
+    { tag: 'invalid tag' },
     { source: '../LICENSE' },
     { target: '/LICENSE' },
     { target: 'nested/.GIT/config' },
@@ -57,4 +57,54 @@ test('rejects invalid input before exposing files', () => {
     { target: 'vendor/*/LICENSE' },
     { branch: 'main\n malicious: true' },
   ]) assert.throws(() => generateFiles({ ...input, ...change }, templates));
+});
+
+test('exports a versionless direct URL with a checksum and no Renovate config', () => {
+  const digest = 'a'.repeat(64);
+  const files = generateFiles({
+    ...input, sourceType: 'url-files', mode: 'self-hosted', url: 'https://example.com/project/config.json', digest,
+  }, templates);
+  assert.deepEqual(Object.keys(files), ['vendored.json', '.github/workflows/vendored-sync.yml']);
+  assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
+    id: input.target,
+    fetch: { type: 'url-files' },
+    files: [{ target: input.target, url: 'https://example.com/project/config.json', digest: 'sha256:' + digest }],
+  });
+  assert.throws(() => generateFiles({ ...input, sourceType: 'url-files', url: 'https://example.com/file', digest: 'wrong' }, templates), { field: 'digest' });
+});
+
+test('exports a GitHub commit pin for a reference without a release version', () => {
+  const commit = 'a'.repeat(40);
+  const files = generateFiles({
+    ...input, sourceType: 'github-ref-files', ref: 'main', commit, mode: 'hosted', source: 'docs/User Guide.md',
+  }, templates);
+  assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
+    id: input.repository,
+    datasource: 'git-refs',
+    depName: input.repository,
+    packageName: 'https://github.com/actions/checkout',
+    versioning: 'git',
+    currentValue: 'main',
+    currentDigest: commit,
+    fetch: { type: 'github-ref-files', repo: input.repository },
+    files: [{ target: input.target, source: 'docs/User Guide.md' }],
+  });
+  assert.ok(files['.github/renovate.json5']);
+  assert.throws(() => generateFiles({ ...input, sourceType: 'github-ref-files', ref: 'main', commit: 'main' }, templates), { field: 'commit' });
+});
+
+test('exports a release asset with its filename and executable mode', () => {
+  const files = generateFiles({
+    ...input, sourceType: 'github-release-asset', asset: 'tool-linux-amd64', executable: 'on',
+  }, templates);
+  const [vendor] = JSON.parse(files['vendored.json']).vendors;
+  assert.deepEqual(vendor.fetch, { type: 'github-release-asset', repo: input.repository, asset: 'tool-linux-amd64' });
+  assert.deepEqual(vendor.files, [{ target: input.target, executable: true }]);
+});
+
+test('accepts GitHub tags outside SemVer', () => {
+  const files = generateFiles({ ...input, tag: 'snapshot-2026-12-09' }, templates);
+  const [vendor] = JSON.parse(files['vendored.json']).vendors;
+  assert.equal(vendor.currentValue, 'snapshot-2026-12-09');
+  assert.equal(vendor.versioning, 'loose');
 });

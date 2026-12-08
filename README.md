@@ -4,7 +4,7 @@ Vendored extends Renovate to track external files in your Git repository, includ
 
 ## Quick start
 
-Use the [setup wizard](https://forbish.github.io/vendored/) to preview and download the manifest, drift check and optional Renovate configuration for a tagged GitHub file.
+Use the [setup wizard](https://forbish.github.io/vendored/) to preview and download a manifest and drift check for a file from a GitHub tag, commit, release asset, or direct URL. GitHub sources can also include Renovate configuration.
 
 From the root of the repo that will hold the files, with Python 3.10 or newer:
 
