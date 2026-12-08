@@ -36,7 +36,8 @@ nav { display: flex; align-items: center; gap: clamp(.8rem, 3vw, 2.5rem); }
 .theme { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
 .theme select { font: inherit; padding: .34rem .45rem; }
 .brand { display: inline-flex; align-items: center; gap: .7rem; font-size: 1.35rem; font-weight: 800; letter-spacing: -.035em; }
-.brand::before { content: ""; width: .85rem; height: .85rem; background: var(--accent); transform: rotate(45deg); border-radius: 2px; }
+.brand svg { width: 1.85rem; height: 1.5rem; flex: none; }
+.brand-transfer { stroke: var(--accent); }
 main { width: min(1360px, calc(100% - 2.5rem)); margin: 1.65rem auto 2.5rem; }
 h1, h2, p { margin: 0; }
 h1 { font: inherit; }
