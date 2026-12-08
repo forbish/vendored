@@ -4,6 +4,8 @@ Keep exact copies of upstream files in Git. `vendored.json` records where each f
 
 ## Quick start
 
+Use the [setup wizard](https://forbish.github.io/vendored/) to preview and download the manifest, drift check and optional Renovate configuration for a tagged GitHub file.
+
 From the root of the repo that will hold the files, with Python 3.10 or newer:
 
 ```sh

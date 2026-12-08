@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Generate Vendored setup files for a GitHub repository.">
+  <title>Set up Vendored</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">Vendored</a>
+    <nav aria-label="Project">
+      <a href="https://github.com/forbish/vendored#quick-start">Documentation</a>
+      <a href="https://github.com/forbish/vendored">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Set up Vendored</h1>
+    <p class="intro">Generate the configuration to keep an exact copy of a tagged upstream file in your repository.</p>
+    <noscript><p>Enable JavaScript to generate files, or follow the <a href="https://github.com/forbish/vendored#quick-start">manual quick start</a>.</p></noscript>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="configuration">
+        <h2 id="configuration">Configuration</h2>
+        <form id="setup" autocomplete="off">
+          <div class="inputs">
+            <label for="repository">GitHub repository</label>
+            <input id="repository" name="repository" value="actions/checkout" spellcheck="false" required>
+            <label for="tag">Release tag</label>
+            <input id="tag" name="tag" value="v7.0.1" spellcheck="false" required>
+            <label for="source">Upstream file</label>
+            <input id="source" name="source" value="LICENSE" spellcheck="false" required>
+            <label for="target">Local target</label>
+            <input id="target" name="target" value="vendor/checkout-LICENSE" spellcheck="false" required>
+            <label for="branch">Default branch</label>
+            <input id="branch" name="branch" value="main" spellcheck="false" required>
+          </div>
+          <fieldset>
+            <legend>Renovate mode</legend>
+            <div class="modes">
+              <label><input type="radio" name="mode" value="manual" checked><span><strong>Manual</strong><small>Update the pin yourself.</small></span></label>
+              <label><input type="radio" name="mode" value="hosted"><span><strong>Hosted</strong><small>Mend opens pin PRs. Refresh the file locally.</small></span></label>
+              <label><input type="radio" name="mode" value="self-hosted"><span><strong>Self-hosted</strong><small>Your runner refreshes files in the PR.</small></span></label>
+            </div>
+          </fieldset>
+        </form>
+      </section>
+      <section class="panel preview" aria-labelledby="preview">
+        <h2 id="preview">Preview</h2>
+        <div class="files" id="files" role="group" aria-label="Generated files"></div>
+        <p class="path" id="output-path"></p>
+        <pre class="code" tabindex="0" aria-label="Generated file contents"><code id="output">Loading templates…</code></pre>
+        <div class="actions">
+          <button type="button" class="primary" id="copy" disabled>Copy</button>
+          <button type="button" id="download" disabled>Download</button>
+          <span id="status" role="status"></span>
+        </div>
+      </section>
+    </div>
+    <section class="panel apply" aria-labelledby="apply">
+      <div>
+        <h2 id="apply">Apply in your repository</h2>
+        <p>From the repo root, install Vendored with Python 3.10 or newer available.</p>
+        <pre class="code" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh</code></pre>
+      </div>
+      <div>
+        <ol>
+          <li>Save the generated files at the displayed paths. If you already have a manifest or Renovate config, merge the entries into it.</li>
+          <li>Run <code>python3 tools/sync-vendored.py</code> and <code>python3 tools/sync-vendored.py --check</code>.</li>
+          <li>Commit the setup, updated manifest and vendored file together.</li>
+        </ol>
+        <p id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
