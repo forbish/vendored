@@ -244,17 +244,7 @@ def parse_fetch_config(raw_vendor: dict[str, object], index: int) -> FetchConfig
     raw_fetch = require_object(raw_vendor.get("fetch"), f"vendors[{index}].fetch")
     fetch_type = require_string(raw_fetch.get("type"), f"vendors[{index}].fetch.type")
 
-    if fetch_type == "github-tagged-files":
-        repo = require_string(raw_fetch.get("repo"), f"vendors[{index}].fetch.repo")
-        ref_template = raw_fetch.get("refTemplate", DEFAULT_REF_TEMPLATE)
-        return FetchConfig(
-            type=fetch_type,
-            repo=repo,
-            ref_template=require_string(
-                ref_template, f"vendors[{index}].fetch.refTemplate"
-            ),
-        )
-    if fetch_type == "github-ref-files":
+    if fetch_type in {"github-tagged-files", "github-ref-files"}:
         repo = require_string(raw_fetch.get("repo"), f"vendors[{index}].fetch.repo")
         ref_template = raw_fetch.get("refTemplate", DEFAULT_REF_TEMPLATE)
         return FetchConfig(
@@ -422,55 +412,32 @@ def load_manifest(path: Path) -> Manifest:
 
 
 def plan_vendor_sync(vendor: Vendor) -> list[SyncPlanItem]:
-    if vendor.fetch.type == "github-tagged-files":
-        ref = vendor.fetch.ref_for_version(
-            require_string(vendor.current_value, "currentValue")
-        )
-        return [
-            SyncPlanItem(
-                url=github_raw_url(
-                    require_string(vendor.fetch.repo, "repo"),
-                    ref,
-                    require_string(vendor_file.source, "source"),
-                ),
-                target=vendor_file.target,
-                executable=vendor_file.executable,
-                digest=vendor_file.digest,
+    if vendor.fetch.type in {"github-tagged-files", "github-ref-files"}:
+        ref = vendor.current_digest if vendor.fetch.type == "github-ref-files" else None
+        if not ref:
+            ref = vendor.fetch.ref_for_version(
+                require_string(vendor.current_value, "currentValue")
             )
-            for vendor_file in vendor.files
+        repo = require_string(vendor.fetch.repo, "repo")
+        urls = [
+            github_raw_url(repo, ref, require_string(file.source, "source"))
+            for file in vendor.files
         ]
-    if vendor.fetch.type == "github-ref-files":
-        ref = vendor.current_digest or vendor.fetch.ref_for_version(
-            require_string(vendor.current_value, "currentValue")
-        )
-        return [
-            SyncPlanItem(
-                url=github_raw_url(
-                    require_string(vendor.fetch.repo, "repo"),
-                    ref,
-                    require_string(vendor_file.source, "source"),
-                ),
-                target=vendor_file.target,
-                executable=vendor_file.executable,
-                digest=vendor_file.digest,
-            )
-            for vendor_file in vendor.files
-        ]
-    if vendor.fetch.type == "github-release-asset":
+    elif vendor.fetch.type == "github-release-asset":
         url = (
             f"https://github.com/{vendor.fetch.repo}/releases/download/"
             f"{vendor.current_value}/{vendor.fetch.asset}"
         )
-        return [
-            SyncPlanItem(
-                url=url,
-                target=vendor_file.target,
-                executable=vendor_file.executable,
-                digest=vendor_file.digest,
-            )
-            for vendor_file in vendor.files
-        ]
-    raise ValueError(f"unsupported fetch type: {vendor.fetch.type}")
+        urls = [url] * len(vendor.files)
+    elif vendor.fetch.type == "url-files":
+        urls = [require_string(file.url, "url") for file in vendor.files]
+    else:
+        raise ValueError(f"unsupported fetch type: {vendor.fetch.type}")
+
+    return [
+        SyncPlanItem(url, file.target, executable=file.executable, digest=file.digest)
+        for url, file in zip(urls, vendor.files, strict=True)
+    ]
 
 
 def resolve_target(repo_root: Path, relative_target: Path) -> Path:
@@ -564,61 +531,13 @@ def _update_manifest_digests(
     tmp.replace(manifest_path)
 
 
-def _sync_vendor_url_files(
-    repo_root: Path,
-    vendor: Vendor,
-    *,
-    check: bool,
-    urlopen: UrlOpen = default_urlopen,
-    manifest_path: Path | None = None,
-) -> list[Path]:
-    updated: list[Path] = []
-    digest_updates: dict[str, str] = {}
-
-    for vendor_file in vendor.files:
-        target = resolve_target(repo_root, vendor_file.target)
-        ensure_target_exists(target, vendor_file.target, vendor.id, check=check)
-        stored_digest = require_string(vendor_file.digest, "digest")
-
-        if check:
-            actual_digest = sha256_digest_path(target)
-            if actual_digest != stored_digest:
-                raise DriftError(
-                    f"{vendor.id}: drift detected for {vendor_file.target.as_posix()}"
-                )
-            if vendor_file.executable and not is_executable(target):
-                raise DriftError(
-                    f"{vendor.id}: executable drift detected for {vendor_file.target.as_posix()}"
-                )
-            continue
-
-        fetched_tmp, new_digest = _fetch_to_temp(
-            require_string(vendor_file.url, "url"), target, urlopen
+def _check_target(target: Path, item: SyncPlanItem, vendor_id: str, digest: str) -> None:
+    if sha256_digest_path(target) != digest:
+        raise DriftError(f"{vendor_id}: drift detected for {item.target.as_posix()}")
+    if item.executable and not is_executable(target):
+        raise DriftError(
+            f"{vendor_id}: executable drift detected for {item.target.as_posix()}"
         )
-        tmp_consumed = False
-        try:
-            local_digest = sha256_digest_path(target)
-            if local_digest != new_digest:
-                fetched_tmp.replace(target)
-                tmp_consumed = True
-                if vendor_file.executable:
-                    apply_executable_mode(target)
-                updated.append(target)
-            elif vendor_file.executable and not is_executable(target):
-                apply_executable_mode(target)
-                updated.append(target)
-
-            if new_digest != stored_digest:
-                digest_updates[vendor_file.target.as_posix()] = new_digest
-        finally:
-            if not tmp_consumed:
-                fetched_tmp.unlink(missing_ok=True)
-
-    if digest_updates:
-        _update_manifest_digests(repo_root, vendor.id, digest_updates, manifest_path)
-        updated.append(manifest_path or repo_root / MANIFEST_PATH)
-
-    return updated
 
 
 def sync_vendor(
@@ -629,50 +548,32 @@ def sync_vendor(
     urlopen: UrlOpen = default_urlopen,
     manifest_path: Path | None = None,
 ) -> list[Path]:
-    if vendor.fetch.type == "url-files":
-        return _sync_vendor_url_files(
-            repo_root, vendor, check=check, urlopen=urlopen, manifest_path=manifest_path
-        )
     updated: list[Path] = []
     digest_updates: dict[str, str] = {}
     for item in plan_vendor_sync(vendor):
         target = resolve_target(repo_root, item.target)
         ensure_target_exists(target, item.target, vendor.id, check=check)
         if check and item.digest is not None:
-            if sha256_digest_path(target) != item.digest:
-                raise DriftError(
-                    f"{vendor.id}: drift detected for {item.target.as_posix()}"
-                )
-            if item.executable and not is_executable(target):
-                raise DriftError(
-                    f"{vendor.id}: executable drift detected for {item.target.as_posix()}"
-                )
+            _check_target(target, item, vendor.id, item.digest)
             continue
         fetched_tmp, fetched_digest = _fetch_to_temp(item.url, target, urlopen)
         tmp_consumed = False
         try:
-            local_digest = sha256_digest_path(target)
             if check:
-                if local_digest != fetched_digest:
-                    raise DriftError(
-                        f"{vendor.id}: drift detected for {item.target.as_posix()}"
-                    )
-                if item.executable and not is_executable(target):
-                    raise DriftError(
-                        f"{vendor.id}: executable drift detected for {item.target.as_posix()}"
-                    )
-            else:
-                if local_digest != fetched_digest:
-                    fetched_tmp.replace(target)
-                    tmp_consumed = True
-                    if item.executable:
-                        apply_executable_mode(target)
-                    updated.append(target)
-                elif item.executable and not is_executable(target):
-                    apply_executable_mode(target)
-                    updated.append(target)
-                if fetched_digest != item.digest:
-                    digest_updates[item.target.as_posix()] = fetched_digest
+                _check_target(target, item, vendor.id, fetched_digest)
+                continue
+
+            if sha256_digest_path(target) != fetched_digest:
+                if item.executable:
+                    apply_executable_mode(fetched_tmp)
+                fetched_tmp.replace(target)
+                tmp_consumed = True
+                updated.append(target)
+            elif item.executable and not is_executable(target):
+                apply_executable_mode(target)
+                updated.append(target)
+            if fetched_digest != item.digest:
+                digest_updates[item.target.as_posix()] = fetched_digest
         finally:
             if not tmp_consumed:
                 fetched_tmp.unlink(missing_ok=True)
@@ -684,23 +585,7 @@ def sync_vendor(
 
 STARTER_MANIFEST = """{
   "$schema": "https://raw.githubusercontent.com/forbish/vendored/main/schemas/vendored.schema.json",
-  "vendors": [
-    {
-      "id": "sync-vendored-tool",
-      "datasource": "github-releases",
-      "depName": "forbish/vendored",
-      "versioning": "semver",
-      "currentValue": "v1.0.0",
-      "fetch": { "type": "github-tagged-files", "repo": "forbish/vendored" },
-      "files": [
-        {
-          "source": "tools/sync-vendored.py",
-          "target": "tools/sync-vendored.py",
-          "executable": true
-        }
-      ]
-    }
-  ]
+  "vendors": []
 }
 """
 
@@ -709,12 +594,18 @@ BOOTSTRAP_RENOVATE = """// Renovate config for a repo that consumes the vendored
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>forbish/vendored"],
-  "postUpgradeTasks": {
-    // Requires RENOVATE_ALLOWED_COMMANDS to allow this command on the bot.
-    "commands": ["python3 tools/sync-vendored.py --id {{{depName}}}"],
-    "fileFilters": ["vendored.json", "**"],
-    "executionMode": "update"
-  }
+  "packageRules": [
+    {
+      "matchManagers": ["custom.jsonata"],
+      "matchFileNames": ["vendored.json"],
+      "postUpgradeTasks": {
+        // Allow this command on the bot and list your target files below.
+        "commands": ["python3 tools/sync-vendored.py --id {{{depName}}}"],
+        "fileFilters": ["vendored.json"],
+        "executionMode": "update"
+      }
+    }
+  ]
 }
 """
 
@@ -724,12 +615,17 @@ RENOVATE_PRESET = "github>forbish/vendored"
 # Locations Renovate searches for a repository config, relative to repo root.
 RENOVATE_CONFIG_LOCATIONS = (
     "renovate.json",
+    "renovate.jsonc",
     "renovate.json5",
     ".github/renovate.json",
+    ".github/renovate.jsonc",
     ".github/renovate.json5",
     ".gitlab/renovate.json",
+    ".gitlab/renovate.jsonc",
+    ".gitlab/renovate.json5",
     ".renovaterc",
     ".renovaterc.json",
+    ".renovaterc.jsonc",
     ".renovaterc.json5",
 )
 
@@ -786,14 +682,20 @@ def ensure_renovate_preset(root: Path) -> tuple[Path | None, str]:
         return None, "none"
 
     text = cfg.read_text()
-    if RENOVATE_PRESET in text:
-        return cfg, "unchanged"
-
     # Only plain JSON round-trips losslessly through the stdlib; editing JSON5,
     # rc files, or package.json risks corrupting comments or unrelated keys.
     if cfg.suffix == ".json" and cfg.name != "package.json":
-        data = json.loads(text)
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return cfg, "manual"
+        if not isinstance(data, dict):
+            return cfg, "manual"
         extends = data.get("extends")
+        if extends == RENOVATE_PRESET or (
+            isinstance(extends, list) and RENOVATE_PRESET in extends
+        ):
+            return cfg, "unchanged"
         if extends is None:
             data["extends"] = [RENOVATE_PRESET]
         elif isinstance(extends, list):
@@ -803,6 +705,8 @@ def ensure_renovate_preset(root: Path) -> tuple[Path | None, str]:
         cfg.write_text(json.dumps(data, indent=2) + "\n")
         return cfg, "updated"
 
+    if text == BOOTSTRAP_RENOVATE:
+        return cfg, "unchanged"
     return cfg, "manual"
 
 
@@ -951,7 +855,10 @@ def main(
             print(f"{vendor.id}: ok")
         elif updated:
             for path in updated:
-                print(f"{vendor.id}: updated {path.relative_to(repo_root).as_posix()}")
+                display_path = (
+                    path.relative_to(repo_root) if path.is_relative_to(repo_root) else path
+                )
+                print(f"{vendor.id}: updated {display_path.as_posix()}")
         else:
             print(f"{vendor.id}: no changes")
     return 0

@@ -25,9 +25,8 @@
   packageRules: [
     {
       description: "Re-vendor upstream files after a manifest bump",
+      matchManagers: ["custom.jsonata"],
       matchFileNames: ["vendored.json"],
-      matchUpdateTypes: ["minor", "patch"],
-      automerge: true,
       postUpgradeTasks: {
         // executionMode "update" runs this once per bumped dependency, so sync
         // only that vendor by id instead of re-fetching every source.
@@ -43,6 +42,12 @@
         ],
         executionMode: "update",
       },
+    },
+    {
+      matchManagers: ["custom.jsonata"],
+      matchFileNames: ["vendored.json"],
+      matchUpdateTypes: ["digest", "minor", "patch"],
+      automerge: true,
     },
   ],
 }

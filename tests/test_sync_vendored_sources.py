@@ -1517,6 +1517,20 @@ def test_main_manifest_override(tmp_path: Path) -> None:
     assert rc == 0
 
 
+def test_main_sync_reports_updated_manifest_outside_root(tmp_path: Path, capsys) -> None:
+    root = tmp_path / "repo"
+    manifest = tmp_path / "manifest.json"
+    write_json(manifest, {"vendors": [RENOVATE_URL_VENDOR]})
+    for file in RENOVATE_URL_VENDOR["files"]:
+        touch(root / file["target"], b"old")
+
+    assert main(
+        ["--root", str(root), "--manifest", str(manifest)],
+        urlopen=lambda url: FakeResponse(b"new"),
+    ) == 0
+    assert manifest.as_posix() in capsys.readouterr().out
+
+
 def test_main_root_override(tmp_path: Path) -> None:
     write_json(tmp_path / "vendored.json", {"vendors": [RENOVATE_URL_VENDOR]})
     touch(tmp_path / ".vscode/schemas/renovate-schema.json", b"schema-content\n")
@@ -1566,21 +1580,17 @@ def test_write_bootstrap_creates_files(tmp_path: Path) -> None:
     assert actions[manifest] == "wrote"
     assert actions[renovate] == "wrote"
     assert actions[workflow] == "wrote"
-    assert "sync-vendored-tool" in manifest.read_text()
     assert "github>forbish/vendored" in renovate.read_text()
+    assert '"matchManagers": ["custom.jsonata"]' in renovate.read_text()
     assert "sync-vendored.py --check" in workflow.read_text()
 
 
 def test_write_bootstrap_seeds_valid_starter_manifest(tmp_path: Path) -> None:
     module.write_bootstrap(tmp_path)
 
-    manifest = json.loads((tmp_path / "vendored.json").read_text())
-    vendors = manifest["vendors"]
-    assert vendors[0]["id"] == "sync-vendored-tool"
-    assert vendors[0]["files"][0]["target"] == "tools/sync-vendored.py"
-    # The starter manifest must load through the real parser.
     parsed = module.load_manifest(tmp_path / "vendored.json")
-    assert parsed.vendors[0].id == "sync-vendored-tool"
+    assert not parsed.vendors
+    assert main(["--root", str(tmp_path), "--check"]) == 0
 
 
 def test_write_bootstrap_is_idempotent(tmp_path: Path) -> None:
@@ -1670,6 +1680,16 @@ def test_ensure_renovate_preset_manual_for_json5(tmp_path: Path) -> None:
     # The file must be left untouched.
     assert "config:recommended" in cfg.read_text()
     assert "forbish/vendored" not in cfg.read_text()
+
+
+@pytest.mark.parametrize("name", ["renovate.json", "renovate.jsonc"])
+def test_wire_leaves_json_with_comments_for_manual_edit(tmp_path: Path, name: str) -> None:
+    cfg = tmp_path / name
+    content = '// github>forbish/vendored\n{}\n'
+    cfg.write_text(content)
+
+    assert module.ensure_renovate_preset(tmp_path) == (cfg, "manual")
+    assert cfg.read_text() == content
 
 
 def test_ensure_renovate_preset_manual_for_package_json(tmp_path: Path) -> None:

@@ -3,7 +3,7 @@
   // preset in /default.json). Keeps workflow dependencies current and
   // pins GitHub Actions to commit SHAs. The $schema is the locally vendored copy
   // (see vendored.json) rather than the live URL — dogfooding the sync tool.
-  "$schema": "../schemas/renovate-schema.json",
+  "$schema": "./renovate-schema.json",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"

@@ -21,12 +21,12 @@ Options:
 
 Required files in <dir>:
   checksums.txt
-  checksums.txt.sig
-  checksums.txt.pem
+  checksums.txt.sigstore.json (or checksums.txt.sig and checksums.txt.pem for legacy releases)
+  All artifacts listed in checksums.txt
 
 This script verifies:
   1) keyless cosign signature on checksums.txt
-  2) archive checksums listed in checksums.txt
+  2) artifact checksums listed in checksums.txt
   3) (optional) GitHub attestation for checksums.txt
 EOF
 }
@@ -78,12 +78,21 @@ done
 	exit 2
 }
 
-for f in checksums.txt checksums.txt.sig checksums.txt.pem; do
-	[ -f "$dir/$f" ] || {
-		echo "error: missing required file: $dir/$f" >&2
+require_file() {
+	[ -f "$dir/$1" ] || {
+		echo "error: missing required file: $dir/$1" >&2
 		exit 1
 	}
-done
+}
+
+require_file checksums.txt
+if [ -f "$dir/checksums.txt.sigstore.json" ]; then
+	set -- --bundle "$dir/checksums.txt.sigstore.json"
+else
+	require_file checksums.txt.pem
+	require_file checksums.txt.sig
+	set -- --certificate "$dir/checksums.txt.pem" --signature "$dir/checksums.txt.sig"
+fi
 
 command -v cosign >/dev/null 2>&1 || {
 	echo "error: cosign is required" >&2
@@ -92,8 +101,7 @@ command -v cosign >/dev/null 2>&1 || {
 
 echo "[1/3] Verifying cosign signature on checksums.txt"
 cosign verify-blob \
-	--certificate "$dir/checksums.txt.pem" \
-	--signature "$dir/checksums.txt.sig" \
+	"$@" \
 	--certificate-identity "https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${tag}" \
 	--certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
 	"$dir/checksums.txt" >/dev/null
