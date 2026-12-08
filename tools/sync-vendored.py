@@ -455,9 +455,11 @@ def resolve_target(repo_root: Path, relative_target: Path) -> Path:
     resolved_root = repo_root.resolve()
     resolved_target = (repo_root / relative_target).resolve()
     try:
-        resolved_target.relative_to(resolved_root)
+        resolved_relative = resolved_target.relative_to(resolved_root)
     except ValueError as exc:
         raise ValueError(f"target escapes repository: {relative_target}") from exc
+    if any(part.casefold() == ".git" for part in (*relative_target.parts, *resolved_relative.parts)):
+        raise ValueError(f"target must stay outside Git metadata: {relative_target}")
     return resolved_target
 
 
@@ -468,18 +470,6 @@ def is_executable(path: Path) -> bool:
 def apply_executable_mode(path: Path) -> None:
     current_mode = path.stat().st_mode
     path.chmod(current_mode | EXECUTABLE_BITS)
-
-
-def ensure_target_exists(
-    path: Path, display_path: Path, vendor_id: str, *, check: bool
-) -> None:
-    if path.exists():
-        return
-    if check:
-        raise DriftError(
-            f"{vendor_id}: drift detected, missing {display_path.as_posix()}"
-        )
-    raise SyncError(f"{vendor_id}: missing target {display_path.as_posix()}")
 
 
 def sha256_digest_path(path: Path, chunk_size: int = 65536) -> str:
@@ -517,7 +507,8 @@ def _fetch_digest(url: str, urlopen: UrlOpen, output: Path | None = None) -> str
 
 
 def _stage_file(target: Path, staging: ExitStack) -> Path:
-    directory = Path(tempfile.mkdtemp(prefix=".vendored-", dir=target.parent))
+    parent = next(parent for parent in target.parents if parent.is_dir())
+    directory = Path(tempfile.mkdtemp(prefix=".vendored-", dir=parent))
     staging.callback(shutil.rmtree, directory)
     return directory / "new"
 
@@ -548,6 +539,8 @@ def _stage_manifest_digests(
 def _publish_files(replacements: dict[Path, Path], staging: ExitStack) -> None:
     backups: dict[Path, Path] = {}
     for target, replacement in replacements.items():
+        if not target.exists():
+            continue
         backup = replacement.with_name("original")
         try:
             os.link(target, backup)
@@ -556,17 +549,31 @@ def _publish_files(replacements: dict[Path, Path], staging: ExitStack) -> None:
         backups[target] = backup
 
     applied: list[Path] = []
+    created_dirs: list[Path] = []
     try:
         for target, replacement in replacements.items():
+            for directory in reversed(target.parents):
+                if not directory.exists():
+                    directory.mkdir()
+                    created_dirs.append(directory)
             replacement.replace(target)
             applied.append(target)
     except BaseException as exc:
         failures = []
         for target in reversed(applied):
+            backup = backups.get(target)
             try:
-                backups[target].replace(target)
+                if backup is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    backup.replace(target)
             except OSError as restore_error:
-                failures.append(f"{target}: {restore_error} (backup: {backups[target]})")
+                failures.append(f"{target}: {restore_error} (backup: {backup})")
+        for directory in reversed(created_dirs):
+            try:
+                directory.rmdir()
+            except OSError as restore_error:
+                failures.append(f"{directory}: {restore_error}")
         if failures:
             staging.pop_all()
             raise SyncError(f"{exc}; rollback failed: " + "; ".join(failures)) from exc
@@ -604,9 +611,12 @@ def sync_vendor(
 
         for item in plan_vendor_sync(vendor):
             target = resolve_target(repo_root, item.target)
-            ensure_target_exists(target, item.target, vendor.id, check=check)
             source = item.url if vendor.fetch.type != "url-files" else None
             if check:
+                if not target.exists():
+                    raise DriftError(
+                        f"{vendor.id}: drift detected, missing {item.target.as_posix()}"
+                    )
                 expected_digest = item.digest
                 if expected_digest is None or (
                     source is not None and source != item.digest_source
@@ -621,8 +631,8 @@ def sync_vendor(
 
             fetched_tmp = _stage_file(target, staging)
             fetched_digest = _fetch_digest(item.url, urlopen, fetched_tmp)
-            content_changed = sha256_digest_path(target) != fetched_digest
-            mode_changed = item.executable and not is_executable(target)
+            content_changed = not target.exists() or sha256_digest_path(target) != fetched_digest
+            mode_changed = item.executable and not content_changed and not is_executable(target)
             if content_changed or mode_changed:
                 if not content_changed:
                     shutil.copystat(target, fetched_tmp)
@@ -650,23 +660,10 @@ STARTER_MANIFEST = """{
 }
 """
 
-BOOTSTRAP_RENOVATE = """// Renovate config for a repo that consumes the vendored sync tool.
-// Extend the shared preset, then run the sync command after upgrades.
+BOOTSTRAP_RENOVATE = """// Detect version updates. See the Vendored README for automatic refresh.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>forbish/vendored"],
-  "packageRules": [
-    {
-      "matchManagers": ["custom.jsonata"],
-      "matchFileNames": ["vendored.json"],
-      "postUpgradeTasks": {
-        // Allow this command on the bot and list your target files below.
-        "commands": ["python3 tools/sync-vendored.py --id {{{depName}}}"],
-        "fileFilters": ["vendored.json"],
-        "executionMode": "update"
-      }
-    }
-  ]
+  "extends": ["github>forbish/vendored"]
 }
 """
 
@@ -704,8 +701,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - name: Verify vendored sources are in sync
@@ -884,8 +883,7 @@ def main(
             print(
                 f'wire: add "{RENOVATE_PRESET}" to the extends array in {cfg.as_posix()},'
             )
-            print("  then add a postUpgradeTasks command:")
-            print("    python3 tools/sync-vendored.py --id {{{depName}}}")
+            print("  See the Vendored README for hosted and self-hosted Renovate setup.")
         else:
             assert cfg is not None
             print(f"wire: {action} {cfg.as_posix()}")

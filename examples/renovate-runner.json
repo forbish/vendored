@@ -1,0 +1,4 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-global-schema.json",
+  "allowedCommands": ["^python3 tools/sync-vendored\\.py --id=[A-Za-z0-9][A-Za-z0-9._:/@+-]*$"]
+}

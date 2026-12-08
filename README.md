@@ -10,11 +10,28 @@ From the root of the repo that will hold the files, with Python 3.10 or newer:
 curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
 ```
 
-The installer writes the sync script, an empty manifest, and a CI drift check. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. Re-run the installer to refresh the tool.
+The installer writes the sync script, an empty manifest, and a CI drift check. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. If your default branch has a different name, change `main` in the drift workflow's push filter. Re-run the installer to refresh the tool.
 
-1. Add a source and its target files to `vendored.json`. Use the [manifest schema](schemas/vendored.schema.json) for field definitions.
-2. Create the target files for a new entry, then run `python3 tools/sync-vendored.py --id <id>` to populate them and record their digests.
-3. Commit the manifest and synced files together.
+Put this example in `vendored.json`. It copies the license from a tagged GitHub repository into `vendor/`.
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/forbish/vendored/main/schemas/vendored.schema.json",
+  "vendors": [
+    {
+      "id": "checkout-license",
+      "datasource": "github-releases",
+      "depName": "actions/checkout",
+      "versioning": "semver",
+      "currentValue": "v7.0.1",
+      "fetch": { "type": "github-tagged-files", "repo": "actions/checkout" },
+      "files": [{ "source": "LICENSE", "target": "vendor/checkout-LICENSE" }]
+    }
+  ]
+}
+```
+
+Run `python3 tools/sync-vendored.py --id checkout-license`. Sync creates the file and its parent directories and records the digest. Run `python3 tools/sync-vendored.py --check`, then commit the manifest and the fetched file together. The [manifest schema](schemas/vendored.schema.json) describes the fields for other source types.
 
 | Fetch type | Upstream reference |
 | --- | --- |
@@ -31,9 +48,19 @@ python3 tools/sync-vendored.py --help  # Selectors, alternate manifests, and set
 
 `--check` verifies URL files against their stored digests. For GitHub sources it skips the network only when the stored digest was recorded for the current download URL. Older manifests and changed pins are verified upstream. Run sync to record refreshed digests and their source URLs before committing an upstream change. For authenticated GitHub requests, set `GITHUB_TOKEN`, `RENOVATE_TOKEN`, or `GH_TOKEN`.
 
-## Automate updates with Renovate
+## Renovate
 
-Extend the [shared preset](default.json) with `"extends": ["github>forbish/vendored"]`. Use the [example config](examples/renovate.json5) to run `python3 tools/sync-vendored.py --id {{{depName}}}` as a `postUpgradeTasks` command. Add your manifest targets to the task’s `fileFilters` so Renovate includes them in its PRs. The [self-hosted workflow example](examples/renovate-workflow.yml) shows how to allow the command.
+### Hosted Renovate
+
+Install the [Mend Renovate app](https://github.com/apps/renovate) and keep `"github>forbish/vendored"` in your repo config's `extends` array. The [preset](default.json) lets Renovate propose new pins. When it opens a PR, check out the PR branch, run `python3 tools/sync-vendored.py --id <id>`, and commit the updated files and digests before merging. The standard hosted app restricts custom sync commands. If an older installer added a Vendored `postUpgradeTasks` rule, remove that rule when using the standard hosted app. [Mend hosted command policy](https://docs.renovatebot.com/mend-hosted/faq/#how-can-i-run-arbitrary-commands-through-postupgradetasks)
+
+### Self-hosted Renovate
+
+Use this path if you want the files and digests in Renovate’s initial PR. Run one Renovate instance per repo to avoid competing update PRs.
+
+1. Merge the [repo config example](examples/renovate.json5) into the existing Renovate config. Its `fileFilters` cover `vendored.json` and `vendor/**`. List any targets elsewhere explicitly.
+2. Copy the [runner config](examples/renovate-runner.json) to `.github/renovate-runner.json` and the [workflow](examples/renovate-workflow.yml) to `.github/workflows/renovate.yml`. The runner allowlists only the sync command and the repo config installs Python for it.
+3. Set `RENOVATE_TOKEN` as an Actions secret using a bot credential scoped to this repo with permission to write branches and open PRs. Run the **Renovate** workflow and check that its PR includes the pin, digests, and synced files. If your repo requires signed commits, use the GitHub App setup with `platformCommit` enabled. [Renovate Action authentication](https://github.com/renovatebot/github-action#example-with-github-app)
 
 This repo uses the same sync tool to track the [Renovate schema](.github/renovate-schema.json) beside its own [bot config](.github/renovate.json5).
 

@@ -1,6 +1,6 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "description": "Shared preset for repos that vendor sources via tools/sync-vendored.py. Adds a jsonata custom manager that reads upstream versions from vendored.json. Consumers must still define postUpgradeTasks (run `python3 tools/sync-vendored.py --id {{{depName}}}`, whose --id resolves a vendor by id, depName, or packageName, with their files[].target fileFilters) and allow-list the command via RENOVATE_ALLOWED_COMMANDS.",
+    "description": "Track upstream versions declared in vendored.json. Refresh the files with the sync tool, or use the self-hosted example to refresh them in Renovate PRs.",
     "customManagers": [
         {
             "customType": "jsonata",

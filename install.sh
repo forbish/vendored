@@ -60,7 +60,6 @@ python3 "$TOOL_PATH" --wire .
 
 say ""
 say "Done. Next steps:"
-say "  - Review vendored.json and add the upstreams you want to vendor."
-say "  - Allow the sync command on your Renovate bot via RENOVATE_ALLOWED_COMMANDS:"
-say "      ^python3 tools/sync-vendored\\.py( .*)?\$"
-say "  - Commit the changes."
+say "  - Add a source to vendored.json and run python3 tools/sync-vendored.py."
+say "  - Commit the manifest and downloaded files."
+say "  - For Renovate setup, see https://github.com/forbish/vendored#renovate."
