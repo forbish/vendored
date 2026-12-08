@@ -1351,7 +1351,68 @@ GITHUB_URL = "https://raw.githubusercontent.com/moghtech/komodo/v2.1.1/cfg.toml"
 def _github_manifest_with_digest(content: bytes) -> dict:
     vendor = json.loads(json.dumps(GITHUB_VENDOR))
     vendor["files"][0]["digest"] = "sha256:" + hashlib.sha256(content).hexdigest()
+    vendor["files"][0]["digestSource"] = GITHUB_URL
     return {"vendors": [vendor]}
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_check_validates_new_pin_against_upstream(tmp_path: Path, legacy: bool) -> None:
+    old = b"previous version\n"
+    payload = _github_manifest_with_digest(old)
+    vendor = payload["vendors"][0]
+    vendor["currentValue"] = "v2.2.0"
+    if legacy:
+        del vendor["files"][0]["digestSource"]
+    path = tmp_path / "vendored.json"
+    write_json(path, payload)
+    target = tmp_path / "stacks/cfg.toml"
+    touch(target, old)
+
+    def upstream(url: str) -> FakeResponse:
+        assert "/v2.2.0/" in url
+        return FakeResponse(b"new version\n")
+
+    with pytest.raises(DriftError, match="drift"):
+        sync_vendor(tmp_path, load_manifest(path).vendor("komodo"), check=True, urlopen=upstream)
+    assert target.read_bytes() == old
+
+
+@pytest.mark.parametrize("failure", ["download", "replace"])
+def test_failed_multi_file_sync_restores_targets_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    old = b"old\n"
+    payload = _github_manifest_with_digest(old)
+    files = payload["vendors"][0]["files"]
+    files.append({**files[0], "source": "other.toml", "target": "stacks/other.toml"})
+    path = tmp_path / "vendored.json"
+    write_json(path, payload)
+    before = path.read_bytes()
+    first, second = (tmp_path / file["target"] for file in files)
+    touch(first, old)
+    touch(second, old)
+
+    def upstream(url: str) -> FakeResponse:
+        if failure == "download" and url.endswith("/other.toml"):
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return FakeResponse(b"new\n")
+
+    if failure == "replace":
+        original_replace = Path.replace
+
+        def fail_manifest_replace(source: Path, target: Path) -> Path:
+            if target == path:
+                raise PermissionError("manifest is locked")
+            return original_replace(source, target)
+
+        monkeypatch.setattr(Path, "replace", fail_manifest_replace)
+
+    with pytest.raises((SyncError, PermissionError)):
+        sync_vendor(tmp_path, load_manifest(path).vendor("komodo"), check=False, urlopen=upstream)
+    assert first.read_bytes() == second.read_bytes() == old
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["stacks", "vendored.json"]
+    assert sorted(p.name for p in first.parent.iterdir()) == ["cfg.toml", "other.toml"]
 
 
 def test_fetch_retries_on_transient_url_error(
@@ -1476,6 +1537,7 @@ def test_sync_vendor_github_stores_digest_on_write(tmp_path: Path) -> None:
     stored = json.loads(manifest_path.read_text())
     digest = stored["vendors"][0]["files"][0]["digest"]
     assert digest == "sha256:" + hashlib.sha256(content).hexdigest()
+    assert stored["vendors"][0]["files"][0]["digestSource"] == GITHUB_URL
     assert manifest_path in updated
 
 
@@ -1515,6 +1577,20 @@ def test_main_manifest_override(tmp_path: Path) -> None:
     )
 
     assert rc == 0
+
+
+def test_main_sync_reports_updated_manifest_outside_root(tmp_path: Path, capsys) -> None:
+    root = tmp_path / "repo"
+    manifest = tmp_path / "manifest.json"
+    write_json(manifest, {"vendors": [RENOVATE_URL_VENDOR]})
+    for file in RENOVATE_URL_VENDOR["files"]:
+        touch(root / file["target"], b"old")
+
+    assert main(
+        ["--root", str(root), "--manifest", str(manifest)],
+        urlopen=lambda url: FakeResponse(b"new"),
+    ) == 0
+    assert manifest.as_posix() in capsys.readouterr().out
 
 
 def test_main_root_override(tmp_path: Path) -> None:
@@ -1566,21 +1642,17 @@ def test_write_bootstrap_creates_files(tmp_path: Path) -> None:
     assert actions[manifest] == "wrote"
     assert actions[renovate] == "wrote"
     assert actions[workflow] == "wrote"
-    assert "sync-vendored-tool" in manifest.read_text()
     assert "github>forbish/vendored" in renovate.read_text()
+    assert '"matchManagers": ["custom.jsonata"]' in renovate.read_text()
     assert "sync-vendored.py --check" in workflow.read_text()
 
 
 def test_write_bootstrap_seeds_valid_starter_manifest(tmp_path: Path) -> None:
     module.write_bootstrap(tmp_path)
 
-    manifest = json.loads((tmp_path / "vendored.json").read_text())
-    vendors = manifest["vendors"]
-    assert vendors[0]["id"] == "sync-vendored-tool"
-    assert vendors[0]["files"][0]["target"] == "tools/sync-vendored.py"
-    # The starter manifest must load through the real parser.
     parsed = module.load_manifest(tmp_path / "vendored.json")
-    assert parsed.vendors[0].id == "sync-vendored-tool"
+    assert not parsed.vendors
+    assert main(["--root", str(tmp_path), "--check"]) == 0
 
 
 def test_write_bootstrap_is_idempotent(tmp_path: Path) -> None:
@@ -1670,6 +1742,16 @@ def test_ensure_renovate_preset_manual_for_json5(tmp_path: Path) -> None:
     # The file must be left untouched.
     assert "config:recommended" in cfg.read_text()
     assert "forbish/vendored" not in cfg.read_text()
+
+
+@pytest.mark.parametrize("name", ["renovate.json", "renovate.jsonc"])
+def test_wire_leaves_json_with_comments_for_manual_edit(tmp_path: Path, name: str) -> None:
+    cfg = tmp_path / name
+    content = '// github>forbish/vendored\n{}\n'
+    cfg.write_text(content)
+
+    assert module.ensure_renovate_preset(tmp_path) == (cfg, "manual")
+    assert cfg.read_text() == content
 
 
 def test_ensure_renovate_preset_manual_for_package_json(tmp_path: Path) -> None:

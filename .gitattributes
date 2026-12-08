@@ -1,0 +1,2 @@
+*.sh text eol=lf
+.github/renovate-schema.json -text
