@@ -31,7 +31,7 @@ jobs:
           cp vendored.json "$RUNNER_TEMP/vendored-consumer/"
           cp .github/renovate-schema.json "$RUNNER_TEMP/vendored-consumer/.github/"
       - name: Verify the consumer's vendored files
-        uses: ./
+        uses: forbish/vendored@ed140f4701cdd58eed93791c2e07ba3fe3d31efa
         with:
           root: ${{ runner.temp }}/vendored-consumer
 

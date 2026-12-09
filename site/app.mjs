@@ -51,6 +51,9 @@ const status = document.querySelector('#status');
 const copy = document.querySelector('#copy');
 const download = document.querySelector('#download');
 const modeFiles = document.querySelector('#mode-files');
+const syncHelp = document.querySelector('#sync-help');
+const syncCommand = document.querySelector('#sync-command');
+const commitHelp = document.querySelector('#commit-help');
 const help = document.querySelector('#mode-help');
 const helpLink = help.querySelector('a');
 const modeInstructions = {
@@ -70,6 +73,17 @@ const modeInstructions = {
   },
 };
 const templates = JSON.parse(document.querySelector('#wizard-templates').textContent);
+const temporarySync = `(
+  set -e
+  cli=$(mktemp)
+  trap 'rm -f "$cli"' EXIT
+  curl -fsSL '${templates.cliUrl}' -o "$cli"
+  python3 "$cli" --root .
+  python3 "$cli" --root . --check
+)`;
+const installedSync = `curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
+python3 tools/sync-vendored.py
+python3 tools/sync-vendored.py --check`;
 let manifest = { $schema: templates.manifestSchema, vendors: [] };
 let manifestEdited = false;
 let generated = {};
@@ -145,8 +159,14 @@ function render() {
   const hasRenovateTargets = renovateTargets(manifest).length > 0;
   renovateMode.hidden = !hasRenovateTargets && settings.sourceType === 'url-files';
   const manualOnly = !hasRenovateTargets && (manifest.vendors.length > 0 || renovateMode.hidden);
-  const instructions = modeInstructions[manualOnly ? 'manual' : settings.mode];
+  const mode = manualOnly ? 'manual' : settings.mode;
+  const instructions = modeInstructions[mode];
   modeFiles.textContent = instructions.files;
+  syncHelp.textContent = mode === 'self-hosted'
+    ? 'From the repo root, install the CLI that your Renovate runner will use, then sync and check the files.'
+    : 'From the repo root, run this one-off sync with Python 3.10 or newer. It uses the same pinned CLI as the Action.';
+  syncCommand.textContent = mode === 'self-hosted' ? installedSync : temporarySync;
+  commitHelp.textContent = mode === 'self-hosted' ? 'Include tools/sync-vendored.py for the Renovate runner.' : '';
   help.textContent = instructions.help;
   if (instructions.section) {
     helpLink.hash = instructions.section;

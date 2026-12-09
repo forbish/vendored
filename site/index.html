@@ -151,15 +151,14 @@
       <div>
         <h2 id="apply">Apply in your repository</h2>
         <ol>
-          <li>From the repository root, run this installer with Python 3.10 or newer. It creates or refreshes <code>./tools/sync-vendored.py</code>, makes it executable, and scaffolds any missing setup files. It also adds the Vendored preset to compatible Renovate configs.</li>
+          <li>Add the files at the paths shown in Preview. If you already have <code>vendored.json</code>, import it first and review the merged manifest. Merge updates into existing workflows or Renovate config. <span id="mode-files"></span></li>
         </ol>
-        <pre class="code" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh</code></pre>
+        <p>The generated drift workflow runs the Vendored GitHub Action. The Action supplies its own CLI.</p>
       </div>
       <div>
         <ol start="2">
-          <li>Replace the empty <code>vendored.json</code> from step 1, or import your existing manifest first and save the reviewed merge. Add missing files at the paths shown in Preview and merge changes into existing files. Delete any previously vendored files you also want removed from Git. <span id="mode-files"></span></li>
-          <li>Run <code>python3 tools/sync-vendored.py</code> and <code>python3 tools/sync-vendored.py --check</code>.</li>
-          <li>Review the diff and commit the setup, updated manifest, and vendored files together.</li>
+          <li><span id="sync-help"></span><pre class="code" tabindex="0"><code id="sync-command"></code></pre></li>
+          <li>Review the diff and commit the setup, updated manifest, and vendored files together. Delete any formerly vendored files you also want removed from Git. <span id="commit-help"></span></li>
           <li id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></li>
         </ol>
       </div>

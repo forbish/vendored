@@ -4,15 +4,17 @@ Vendored extends Renovate to track external files in your Git repository, includ
 
 ## Quick start
 
-Use the [setup wizard](https://forbish.github.io/vendored/) to build a manifest from GitHub tags, commits, release assets, or direct URLs. Import an existing `vendored.json` to add files while preserving its entries. The wizard also generates a drift check and optional Renovate configuration. Manual sync works on its own. For automatic update PRs, enable hosted or self-hosted Renovate in the consumer repository.
+Use the [setup wizard](https://forbish.github.io/vendored/) to build a manifest from GitHub tags, commits, release assets, or direct URLs. You can import an existing `vendored.json` to add files while preserving its entries. The generated CI workflow checks for drift using the [Vendored Action](action.yml) pinned to a commit. The Action supplies the Python CLI on the runner, so the consumer can commit just the manifest, workflow, and vendored files. For automatic update PRs, enable hosted or self-hosted Renovate in the consumer repository.
 
-From the root of the repo that will hold the files, with Python 3.10 or newer:
+### Local CLI
+
+The wizard gives you a one-off sync command that downloads the same CLI version used by CI. To keep a local copy for repeated syncs or self-hosted Renovate, run the installer from the repository root with Python 3.10 or newer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
 ```
 
-The installer writes the sync script, an empty manifest, and a CI drift check. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. If your default branch has a different name, change `main` in the drift workflow's push filter. Re-run the installer to refresh the tool.
+The installer writes the sync script, an empty manifest, and the Action-based drift workflow. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. If your default branch has a different name, change `main` in the drift workflow's push filter. Re-run the installer to refresh the tool.
 
 Put this example in `vendored.json`. It copies the license from a tagged GitHub repository into `vendor/`.
 
@@ -54,11 +56,13 @@ python3 tools/sync-vendored.py --help  # Selectors, alternate manifests, and set
 
 ### Hosted Renovate
 
-Install the [Mend Renovate app](https://github.com/apps/renovate) and keep `"github>forbish/vendored"` in your repo config's `extends` array. The [preset](default.json) lets Renovate propose new pins. When it opens a PR, check out the PR branch, run `python3 tools/sync-vendored.py --id <id>`, and commit the updated files and digests before merging. The standard hosted app restricts custom sync commands. If an older installer added a Vendored `postUpgradeTasks` rule, remove that rule when using the standard hosted app. [Mend hosted command policy](https://docs.renovatebot.com/mend-hosted/faq/#how-can-i-run-arbitrary-commands-through-postupgradetasks)
+Install the [Mend Renovate app](https://github.com/apps/renovate) and keep `"github>forbish/vendored"` in your repo config's `extends` array. The [preset](default.json) lets Renovate propose new pins. When it opens a PR, check out the PR branch and use the wizard's one-off sync command or run `python3 tools/sync-vendored.py --id <id>` with an installed CLI. Commit the updated files and digests before merging. The standard hosted app restricts custom sync commands. If an older installer added a Vendored `postUpgradeTasks` rule, remove that rule when using the standard hosted app. [Mend hosted command policy](https://docs.renovatebot.com/mend-hosted/faq/#how-can-i-run-arbitrary-commands-through-postupgradetasks)
 
 ### Self-hosted Renovate
 
 Use this path if you want the files and digests in Renovate’s initial PR. Run one Renovate instance per repo to avoid competing update PRs.
+
+Install and commit `tools/sync-vendored.py` so the runner's post-upgrade command can invoke it. The drift workflow continues to use the Action.
 
 1. Merge the [repo config example](examples/renovate.json5) into the existing Renovate config. Its `fileFilters` cover `vendored.json` and `vendor/**`. List any targets elsewhere explicitly.
 2. Copy the [runner config](examples/renovate-runner.json) to `.github/renovate-runner.json` and the [workflow](examples/renovate-workflow.yml) to `.github/workflows/renovate.yml`. The runner allowlists only the sync command and the repo config installs Python for it.

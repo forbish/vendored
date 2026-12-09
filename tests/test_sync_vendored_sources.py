@@ -2,6 +2,7 @@ import email.message
 import hashlib
 import importlib.util
 import json
+import re
 import stat
 import sys
 import urllib.error
@@ -1668,7 +1669,9 @@ def test_write_bootstrap_creates_files(tmp_path: Path) -> None:
     assert actions[workflow] == "wrote"
     assert "github>forbish/vendored" in renovate.read_text()
     assert "postUpgradeTasks" not in renovate.read_text()
-    assert "sync-vendored.py --check" in workflow.read_text()
+    workflow_text = workflow.read_text()
+    assert re.search(r"uses: forbish/vendored@[0-9a-f]{40}\b", workflow_text)
+    assert "tools/sync-vendored.py" not in workflow_text
 
 
 def test_write_bootstrap_seeds_valid_starter_manifest(tmp_path: Path) -> None:

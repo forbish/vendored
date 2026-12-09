@@ -20,6 +20,7 @@ def main() -> None:
     templates = {
         "manifestSchema": json.loads(installer["STARTER_MANIFEST"])["$schema"],
         "drift": drift,
+        "cliUrl": f"https://raw.githubusercontent.com/forbish/vendored/{installer['VENDORED_ACTION_REF']}/tools/sync-vendored.py",
         "hosted": installer["BOOTSTRAP_RENOVATE"],
         "selfHosted": json.loads((examples / "renovate.json5").read_text(encoding="utf-8")),
         "runner": (examples / "renovate-runner.json").read_text(encoding="utf-8"),

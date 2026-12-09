@@ -687,6 +687,7 @@ RENOVATE_CONFIG_LOCATIONS = (
     ".renovaterc.json5",
 )
 
+VENDORED_ACTION_REF = "ed140f4701cdd58eed93791c2e07ba3fe3d31efa"
 BOOTSTRAP_WORKFLOW = """name: vendored-sync-check
 
 on:
@@ -704,14 +705,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
       - name: Verify vendored sources are in sync
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/sync-vendored.py --check
-"""
+        uses: forbish/vendored@ACTION_REF
+""".replace("ACTION_REF", VENDORED_ACTION_REF)
 
 
 def find_renovate_config(root: Path) -> Path | None:
