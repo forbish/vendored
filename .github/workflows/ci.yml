@@ -25,10 +25,15 @@ jobs:
         run: python3 -m pip install --upgrade pip==26.3 pytest==9.2.0
       - name: Run tests
         run: python3 -m pytest tests/ -q
-      - name: Verify vendored files are in sync
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/sync-vendored.py --check
+      - name: Prepare a consumer checkout without the CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/vendored-consumer/.github"
+          cp vendored.json "$RUNNER_TEMP/vendored-consumer/"
+          cp .github/renovate-schema.json "$RUNNER_TEMP/vendored-consumer/.github/"
+      - name: Verify the consumer's vendored files
+        uses: ./
+        with:
+          root: ${{ runner.temp }}/vendored-consumer
 
   lint:
     runs-on: ubuntu-latest
