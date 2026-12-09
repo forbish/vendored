@@ -35,7 +35,7 @@ header a:hover { text-decoration: underline; }
 nav { display: flex; align-items: center; gap: clamp(.8rem, 3vw, 2.5rem); }
 .theme { width: 2.5rem; height: 2.5rem; padding: .5rem; }
 .theme svg { display: none; width: 100%; height: 100%; }
-.theme[data-next=light] .theme-sun, .theme[data-next=dark] .theme-moon { display: block; }
+.theme[data-current=light] .theme-sun, .theme[data-current=dark] .theme-moon { display: block; }
 .brand { display: inline-flex; align-items: center; gap: .7rem; font-size: 1.35rem; font-weight: 800; letter-spacing: -.035em; }
 .brand svg { width: 1.85rem; height: 1.75rem; flex: none; }
 .brand-source { color: var(--accent); }

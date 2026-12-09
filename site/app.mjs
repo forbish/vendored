@@ -14,6 +14,7 @@ try {
 function updateThemeButton() {
   const current = page.dataset.theme ?? (systemTheme.matches ? 'dark' : 'light');
   const next = current === 'dark' ? 'light' : 'dark';
+  theme.dataset.current = current;
   theme.dataset.next = next;
   theme.title = `Switch to ${next} mode`;
   theme.setAttribute('aria-label', theme.title);
@@ -47,12 +48,24 @@ const outputPath = document.querySelector('#output-path');
 const status = document.querySelector('#status');
 const copy = document.querySelector('#copy');
 const download = document.querySelector('#download');
+const modeFiles = document.querySelector('#mode-files');
 const help = document.querySelector('#mode-help');
 const helpLink = help.querySelector('a');
-const modeHelp = {
-  manual: 'Manual sync works without Renovate. For automatic update PRs, enable hosted or self-hosted Renovate for this repository.',
-  hosted: 'To enable automatic update PRs, install the Mend Renovate GitHub App and grant it access to this repository. Run sync on each pin PR.',
-  'self-hosted': 'To enable automatic update PRs, configure the self-hosted Renovate workflow and its RENOVATE_TOKEN secret, then run the workflow.',
+const modeInstructions = {
+  manual: {
+    files: 'Use the manifest and drift check shown in Preview.',
+    help: 'Run sync yourself when an upstream changes. Update GitHub pins first, and review any changes to direct URL files and their checksums.',
+  },
+  hosted: {
+    files: 'Merge the generated Renovate preset into your existing Renovate config or add the config if it is missing.',
+    help: 'Install the Mend Renovate GitHub App and grant it access to this repository. When Renovate opens a pin PR, run sync on the PR branch and commit the refreshed files.',
+    section: 'hosted-renovate',
+  },
+  'self-hosted': {
+    files: 'Merge the generated Renovate rule into your repo config. Add or merge the runner config and the Renovate workflow shown in Preview.',
+    help: 'Set the RENOVATE_TOKEN repository secret for the runner. Once the configuration is on the default branch, run the Renovate workflow and check that the PR includes both the new pin and the refreshed files.',
+    section: 'self-hosted-renovate',
+  },
 };
 const templates = JSON.parse(document.querySelector('#wizard-templates').textContent);
 let manifest = { $schema: templates.manifestSchema, vendors: [] };
@@ -119,11 +132,15 @@ function render() {
   for (const field of sourceFields) {
     field.hidden = !field.dataset.sources.split(' ').includes(settings.sourceType);
   }
-  renovateMode.hidden = settings.sourceType === 'url-files' && renovateTargets(manifest).length === 0;
-  if (renovateMode.hidden) {
-    help.textContent = 'Direct URLs use a checksum and manual updates. Review the downloaded file and checksum together after syncing.';
-  } else {
-    help.replaceChildren(modeHelp[settings.mode] + ' ', helpLink);
+  const hasRenovateTargets = renovateTargets(manifest).length > 0;
+  renovateMode.hidden = !hasRenovateTargets && settings.sourceType === 'url-files';
+  const manualOnly = !hasRenovateTargets && (manifest.vendors.length > 0 || renovateMode.hidden);
+  const instructions = modeInstructions[manualOnly ? 'manual' : settings.mode];
+  modeFiles.textContent = instructions.files;
+  help.textContent = instructions.help;
+  if (instructions.section) {
+    helpLink.hash = instructions.section;
+    help.append(' ', helpLink);
   }
   files.replaceChildren();
   try {

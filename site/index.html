@@ -45,7 +45,7 @@
     </nav>
   </header>
   <main>
-    <p class="intro">Vendored extends Renovate to keep external files such as configs, scripts, and schemas up to date in your Git repository. Build a list from GitHub tags, commits, release assets, and direct URLs.</p>
+    <p class="intro">Use Renovate to keep external configs, scripts, and schemas up to date in your repository. Add files from GitHub tags, commits, and release assets, then choose Hosted or Self-hosted Renovate for update PRs. Manual mode also works on its own, including for direct URLs.</p>
     <noscript><p>Enable JavaScript to generate files, or follow the <a href="https://github.com/forbish/vendored#quick-start">manual quick start</a>.</p></noscript>
     <div class="workspace">
       <section class="panel" aria-labelledby="configuration">
@@ -109,11 +109,11 @@
             <span id="edit-status" role="status"></span>
           </div>
           <fieldset id="renovate-mode">
-            <legend>Renovate mode</legend>
+            <legend>Mode</legend>
             <div class="modes">
-              <label><input type="radio" name="mode" value="manual" checked><span><strong>Manual</strong><small>Update sources yourself.</small></span></label>
-              <label><input type="radio" name="mode" value="hosted"><span><strong>Hosted</strong><small>Mend opens pin PRs. Refresh the file locally.</small></span></label>
-              <label><input type="radio" name="mode" value="self-hosted"><span><strong>Self-hosted</strong><small>Your runner refreshes files in the PR.</small></span></label>
+              <label><input type="radio" name="mode" value="hosted" checked><span><strong>Hosted Renovate</strong><small>Mend opens pin PRs. You run sync on each PR.</small></span></label>
+              <label><input type="radio" name="mode" value="self-hosted"><span><strong>Self-hosted Renovate</strong><small>Your runner refreshes files in the PR.</small></span></label>
+              <label><input type="radio" name="mode" value="manual"><span><strong>Manual</strong><small>Update and sync sources yourself.</small></span></label>
             </div>
           </fieldset>
         </form>
@@ -141,7 +141,7 @@
       </div>
       <div>
         <ol start="2">
-          <li>Update the files at the paths shown in Preview. Replace the empty <code>vendored.json</code> created in step 1, or import your existing manifest first and save the reviewed merge. For workflows and Renovate config, add missing files and merge changes into existing files. Keep your unrelated settings.</li>
+          <li>Replace the empty <code>vendored.json</code> from step 1, or import your existing manifest first and save the reviewed merge. Add missing files at the paths shown in Preview and merge changes into existing files. <span id="mode-files"></span></li>
           <li>Run <code>python3 tools/sync-vendored.py</code> and <code>python3 tools/sync-vendored.py --check</code>.</li>
           <li>Review the diff and commit the setup, updated manifest, and vendored files together.</li>
           <li id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></li>
