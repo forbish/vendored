@@ -47,6 +47,23 @@
   <main>
     <p class="intro">Use Renovate to keep external configs, scripts, and schemas up to date in your repository. Add files from GitHub tags, commits, and release assets, then choose Hosted or Self-hosted Renovate for update PRs. Manual mode also works on its own, including for direct URLs.</p>
     <noscript><p>Enable JavaScript to generate files, or follow the <a href="https://github.com/forbish/vendored#quick-start">manual quick start</a>.</p></noscript>
+    <section class="panel manifest-panel" aria-labelledby="manifest-heading">
+      <h2 id="manifest-heading">Vendored files</h2>
+      <p id="manifest-empty">Add a file or import a manifest to build the list.</p>
+      <div class="manifest-table" id="manifest-table" hidden>
+        <table aria-labelledby="manifest-heading">
+          <thead>
+            <tr>
+              <th scope="col">Local target</th>
+              <th scope="col">Upstream source</th>
+              <th scope="col">Pin</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody id="manifest-rows"></tbody>
+        </table>
+      </div>
+    </section>
     <div class="workspace">
       <section class="panel" aria-labelledby="configuration">
         <h2 id="configuration">Configuration</h2>
@@ -120,7 +137,6 @@
       </section>
       <section class="panel preview" aria-labelledby="preview">
         <h2 id="preview">Preview</h2>
-        <ul class="manifest-list" id="manifest-list" aria-label="Files in vendored.json" hidden></ul>
         <div class="files" id="files" role="group" aria-label="Generated files"></div>
         <p class="path" id="output-path"></p>
         <pre class="code" tabindex="0" aria-label="Generated file contents"><code id="output">Open the built wizard to generate files.</code></pre>
@@ -141,7 +157,7 @@
       </div>
       <div>
         <ol start="2">
-          <li>Replace the empty <code>vendored.json</code> from step 1, or import your existing manifest first and save the reviewed merge. Add missing files at the paths shown in Preview and merge changes into existing files. <span id="mode-files"></span></li>
+          <li>Replace the empty <code>vendored.json</code> from step 1, or import your existing manifest first and save the reviewed merge. Add missing files at the paths shown in Preview and merge changes into existing files. Delete any previously vendored files you also want removed from Git. <span id="mode-files"></span></li>
           <li>Run <code>python3 tools/sync-vendored.py</code> and <code>python3 tools/sync-vendored.py --check</code>.</li>
           <li>Review the diff and commit the setup, updated manifest, and vendored files together.</li>
           <li id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></li>

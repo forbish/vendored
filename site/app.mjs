@@ -37,7 +37,9 @@ const form = document.querySelector('#setup');
 const sourceType = form.elements.sourceType;
 const sourceFields = form.querySelectorAll('[data-sources]');
 const renovateMode = document.querySelector('#renovate-mode');
-const list = document.querySelector('#manifest-list');
+const table = document.querySelector('#manifest-table');
+const rows = document.querySelector('#manifest-rows');
+const emptyList = document.querySelector('#manifest-empty');
 const editStatus = document.querySelector('#edit-status');
 const manifestText = document.querySelector('#manifest-text');
 const manifestFile = document.querySelector('#manifest-file');
@@ -69,6 +71,7 @@ const modeInstructions = {
 };
 const templates = JSON.parse(document.querySelector('#wizard-templates').textContent);
 let manifest = { $schema: templates.manifestSchema, vendors: [] };
+let manifestEdited = false;
 let generated = {};
 let selected = 'vendored.json';
 
@@ -102,29 +105,36 @@ function readSettings() {
   );
 }
 
-function renderList() {
-  list.replaceChildren();
+function renderManifestTable() {
+  rows.replaceChildren();
   for (const vendor of manifest.vendors) {
     for (const file of vendor.files) {
-      const row = document.createElement('li');
-      const label = document.createElement('code');
-      label.textContent = file.target;
+      const row = rows.insertRow();
+      const target = document.createElement('th');
+      target.scope = 'row';
+      target.textContent = file.target;
+      row.append(target);
+      row.insertCell().textContent = file.url ??
+        [vendor.fetch.repo, file.source ?? vendor.fetch.asset].filter(Boolean).join(' / ');
+      row.insertCell().textContent = vendor.currentDigest ?? vendor.currentValue ?? (file.digest ? 'SHA-256' : '');
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Remove';
       remove.setAttribute('aria-label', `Remove ${file.target}`);
       remove.addEventListener('click', () => {
+        const index = row.sectionRowIndex;
         manifest = { ...manifest, vendors: manifest.vendors.map(entry => entry === vendor
           ? { ...entry, files: entry.files.filter(item => item !== file) }
           : entry).filter(entry => entry.files.length) };
         manifestChanged(`Removed ${file.target} from the list.`);
-        form.elements.target.focus();
+        const next = rows.rows[Math.min(index, rows.rows.length - 1)];
+        (next?.querySelector('button') ?? form.elements.target).focus();
       });
-      row.append(label, remove);
-      list.append(row);
+      row.insertCell().append(remove);
     }
   }
-  list.hidden = !list.children.length;
+  table.hidden = rows.rows.length === 0;
+  emptyList.hidden = !table.hidden;
 }
 
 function render() {
@@ -144,7 +154,7 @@ function render() {
   }
   files.replaceChildren();
   try {
-    if (manifest.vendors.length === 0) throw new Error('Add a file or import your manifest to generate setup files.');
+    if (!manifestEdited) throw new Error('Add a file or import your manifest to generate setup files.');
     generated = generateFiles(settings, templates, manifest);
   } catch (error) {
     generated = {};
@@ -169,7 +179,8 @@ function render() {
 }
 
 function manifestChanged(message) {
-  renderList();
+  manifestEdited = true;
+  renderManifestTable();
   render();
   editStatus.textContent = message;
 }
