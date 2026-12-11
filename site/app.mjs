@@ -1,4 +1,4 @@
-import { addFile, generateFiles, importManifest, renovateTargets } from './setup.mjs';
+import { addFile, generateFiles, importManifest, isCliDestination, renovateTargets, withCliCopy } from './setup.mjs';
 
 const theme = document.querySelector('#theme');
 const themeKey = 'vendored-theme';
@@ -36,7 +36,7 @@ theme.addEventListener('click', () => {
 const form = document.querySelector('#setup');
 const sourceType = form.elements.sourceType;
 const sourceFields = form.querySelectorAll('[data-sources]');
-const renovateMode = document.querySelector('#renovate-mode');
+const commitCli = document.querySelector('#commit-cli');
 const table = document.querySelector('#manifest-table');
 const rows = document.querySelector('#manifest-rows');
 const emptyList = document.querySelector('#manifest-empty');
@@ -53,7 +53,6 @@ const download = document.querySelector('#download');
 const modeFiles = document.querySelector('#mode-files');
 const syncHelp = document.querySelector('#sync-help');
 const syncCommand = document.querySelector('#sync-command');
-const commitHelp = document.querySelector('#commit-help');
 const help = document.querySelector('#mode-help');
 const helpLink = help.querySelector('a');
 const modeInstructions = {
@@ -68,7 +67,7 @@ const modeInstructions = {
   },
   'self-hosted': {
     files: 'Merge the generated Renovate rule into your repo config. Add or merge the runner config and the Renovate workflow shown in Preview.',
-    help: 'Set the RENOVATE_TOKEN repository secret for the runner. Once the configuration is on the default branch, run the Renovate workflow and check that the PR includes both the new pin and the refreshed files.',
+    help: 'Set the RENOVATE_TOKEN repository secret and run the Renovate workflow from the default branch. It installs the pinned CLI in the runner environment and uses it to refresh files in Renovate PRs.',
     section: 'self-hosted-renovate',
   },
 };
@@ -81,9 +80,6 @@ const temporarySync = `(
   python3 "$cli" --root .
   python3 "$cli" --root . --check
 )`;
-const installedSync = `curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
-python3 tools/sync-vendored.py
-python3 tools/sync-vendored.py --check`;
 let manifest = { $schema: templates.manifestSchema, vendors: [] };
 let manifestEdited = false;
 let generated = {};
@@ -119,9 +115,9 @@ function readSettings() {
   );
 }
 
-function renderManifestTable() {
+function renderManifestTable(current) {
   rows.replaceChildren();
-  for (const vendor of manifest.vendors) {
+  for (const vendor of current.vendors) {
     for (const file of vendor.files) {
       const row = rows.insertRow();
       const target = document.createElement('th');
@@ -130,14 +126,16 @@ function renderManifestTable() {
       row.append(target);
       row.insertCell().textContent = file.url ??
         [vendor.fetch.repo, file.source ?? vendor.fetch.asset].filter(Boolean).join(' / ');
-      row.insertCell().textContent = vendor.currentDigest ?? vendor.currentValue ?? (file.digest ? 'SHA-256' : '');
+      const pin = vendor.currentDigest ?? vendor.currentValue ?? (file.digest ? 'SHA-256' : '');
+      row.insertCell().textContent = vendor.trackUpdates === false ? pin + ' (manual updates)' : pin;
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Remove';
       remove.setAttribute('aria-label', `Remove ${file.target}`);
       remove.addEventListener('click', () => {
         const index = row.sectionRowIndex;
-        manifest = { ...manifest, vendors: manifest.vendors.map(entry => entry === vendor
+        if (isCliDestination(file.target)) form.elements.commitCli.checked = false;
+        manifest = { ...manifest, vendors: manifest.vendors.map(entry => entry.files.includes(file)
           ? { ...entry, files: entry.files.filter(item => item !== file) }
           : entry).filter(entry => entry.files.length) };
         manifestChanged(`Removed ${file.target} from the list.`);
@@ -152,21 +150,19 @@ function renderManifestTable() {
 }
 
 function render() {
+  commitCli.hidden = form.elements.mode.value !== 'self-hosted';
+  form.elements.commitCli.disabled = commitCli.hidden;
   const settings = readSettings();
   for (const field of sourceFields) {
     field.hidden = !field.dataset.sources.split(' ').includes(settings.sourceType);
   }
-  const hasRenovateTargets = renovateTargets(manifest).length > 0;
-  renovateMode.hidden = !hasRenovateTargets && settings.sourceType === 'url-files';
-  const manualOnly = !hasRenovateTargets && (manifest.vendors.length > 0 || renovateMode.hidden);
+  const manualOnly = !settings.commitCli && !renovateTargets(manifest).length &&
+    (manifestEdited || settings.sourceType === 'url-files');
   const mode = manualOnly ? 'manual' : settings.mode;
   const instructions = modeInstructions[mode];
   modeFiles.textContent = instructions.files;
-  syncHelp.textContent = mode === 'self-hosted'
-    ? 'From the repo root, install the CLI that your Renovate runner will use, then sync and check the files.'
-    : 'From the repo root, run this one-off sync with Python 3.10 or newer. It uses the same pinned CLI as the Action.';
-  syncCommand.textContent = mode === 'self-hosted' ? installedSync : temporarySync;
-  commitHelp.textContent = mode === 'self-hosted' ? 'Include tools/sync-vendored.py for the Renovate runner.' : '';
+  syncHelp.textContent = 'From the repo root, run this one-off sync with Python 3.10 or newer. It uses the same pinned CLI as the Action.';
+  syncCommand.textContent = temporarySync;
   help.textContent = instructions.help;
   if (instructions.section) {
     helpLink.hash = instructions.section;
@@ -174,9 +170,11 @@ function render() {
   }
   files.replaceChildren();
   try {
-    if (!manifestEdited) throw new Error('Add a file or import your manifest to generate setup files.');
+    renderManifestTable(withCliCopy(manifest, settings, templates.cliRef));
+    if (!manifestEdited && !settings.commitCli) throw new Error('Add a file or import your manifest to generate setup files.');
     generated = generateFiles(settings, templates, manifest);
   } catch (error) {
+    renderManifestTable(manifest);
     generated = {};
     outputPath.textContent = '';
     output.textContent = error.message;
@@ -200,7 +198,6 @@ function render() {
 
 function manifestChanged(message) {
   manifestEdited = true;
-  renderManifestTable();
   render();
   editStatus.textContent = message;
 }
@@ -245,7 +242,7 @@ manifestFile.addEventListener('change', async () => {
 
 form.addEventListener('input', event => {
   event.target.removeAttribute('aria-invalid');
-  if (event.target.name === 'branch' || event.target.name === 'mode') render();
+  if (['branch', 'mode', 'commitCli'].includes(event.target.name)) render();
 });
 sourceType.addEventListener('change', render);
 sourceType.disabled = false;

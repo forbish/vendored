@@ -6,7 +6,7 @@
       "matchManagers": ["custom.jsonata"],
       "matchFileNames": ["vendored.json"],
       "postUpgradeTasks": {
-        "commands": ["python3 tools/sync-vendored.py --id={{{depName}}}"],
+        "commands": ["python3 /usr/local/bin/sync-vendored --root . --id={{{depName}}}"],
         "installTools": { "python": {} },
         "fileFilters": ["vendored.json", "vendor/**"],
         "executionMode": "update"

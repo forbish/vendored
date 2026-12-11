@@ -5,6 +5,7 @@ dir="."
 repo="forbish/vendored"
 tag=""
 skip_attestation="false"
+attestation_bundle=""
 
 usage() {
 	cat <<'EOF'
@@ -17,6 +18,7 @@ Options:
   --repo <owner/repo>       GitHub repository (default: forbish/vendored)
   --tag <tag>               Release tag (example: v1.0.0). Required.
   --skip-attestation        Skip GitHub attestation verification
+  --attestation-bundle <path>   Verify a local GitHub attestation bundle
   -h, --help                Show this help
 
 Required files in <dir>:
@@ -60,6 +62,14 @@ while [ "$#" -gt 0 ]; do
 		--skip-attestation)
 			skip_attestation="true"
 			shift
+			;;
+		--attestation-bundle)
+			[ "$#" -ge 2 ] || {
+				echo "error: --attestation-bundle requires a value" >&2
+				exit 2
+			}
+			attestation_bundle="$2"
+			shift 2
 			;;
 		-h|--help)
 			usage
@@ -124,7 +134,11 @@ else
 		exit 1
 	}
 	echo "[3/3] Verifying GitHub attestation"
-	gh attestation verify "$dir/checksums.txt" --repo "$repo"
+	set -- --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
+	if [ -n "$attestation_bundle" ]; then
+		set -- "$@" --bundle "$attestation_bundle"
+	fi
+	gh attestation verify "$dir/checksums.txt" "$@"
 fi
 
 echo "release verification: ok"

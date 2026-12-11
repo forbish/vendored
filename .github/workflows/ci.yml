@@ -1,12 +1,13 @@
 name: ci
 
 on:
+  workflow_call:
   push:
     branches: [main]
   pull_request:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -31,7 +32,7 @@ jobs:
           cp vendored.json "$RUNNER_TEMP/vendored-consumer/"
           cp .github/renovate-schema.json "$RUNNER_TEMP/vendored-consumer/.github/"
       - name: Verify the consumer's vendored files
-        uses: forbish/vendored@ed140f4701cdd58eed93791c2e07ba3fe3d31efa
+        uses: ./
         with:
           root: ${{ runner.temp }}/vendored-consumer
 
@@ -43,6 +44,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
+      - name: Run wizard tests
+        run: node --test tests/test_setup_wizard.mjs
       - name: Validate Renovate configs
         run: |
           npx --yes --package renovate@43.214.2 renovate-config-validator --strict --no-global .github/renovate.json5 default.json examples/renovate.json5

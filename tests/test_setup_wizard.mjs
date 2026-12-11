@@ -12,6 +12,7 @@ const input = {
 };
 const templates = {
   manifestSchema: 'https://example.com/vendored.schema.json',
+  cliRef: 'a'.repeat(40),
   drift: 'branches: [main]\n',
   hosted: '{"extends":["github>forbish/vendored"]}\n',
   selfHosted: { packageRules: [{ postUpgradeTasks: { fileFilters: ['vendored.json', 'vendor/**'] } }] },
@@ -44,6 +45,36 @@ test('selects hosted or self-hosted files and tracks the exact target', () => {
   assert.equal(selfHosted['.github/renovate-runner.json'], templates.runner);
   assert.equal(selfHosted['.github/workflows/renovate.yml'], templates.renovateWorkflow);
   assert.equal(templates.selfHosted.packageRules[0].postUpgradeTasks.fileFilters[1], 'vendor/**');
+  assert.equal(JSON.parse(selfHosted['vendored.json']).vendors.length, 1);
+});
+
+test('opts into tracking a CLI copy alongside a direct URL in self-hosted mode', () => {
+  const settings = {
+    ...input, sourceType: 'url-files', mode: 'self-hosted', commitCli: 'on',
+    url: 'https://example.com/config.json', digest: 'b'.repeat(64),
+  };
+  const target = 'vendor/vendored/sync-vendored.py';
+  const files = generateFiles(settings, templates);
+  const manifest = JSON.parse(files['vendored.json']);
+  assert.equal(manifest.vendors.length, 2);
+  assert.deepEqual(manifest.vendors[1], {
+    id: 'forbish/vendored',
+    depName: 'forbish/vendored',
+    fetch: { type: 'github-ref-files', repo: 'forbish/vendored' },
+    datasource: 'git-refs',
+    packageName: 'https://github.com/forbish/vendored',
+    versioning: 'git',
+    currentValue: 'main',
+    currentDigest: templates.cliRef,
+    files: [{ source: 'tools/sync-vendored.py', target, executable: true }],
+  });
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', target]);
+  manifest.vendors[1].currentDigest = 'c'.repeat(40);
+  assert.deepEqual(JSON.parse(generateFiles(settings, templates, manifest)['vendored.json']), manifest);
+  assert.equal(JSON.parse(generateFiles({ ...settings, mode: 'manual' }, templates)['vendored.json']).vendors.length, 1);
+  const conflicting = addFile({ vendors: [] }, { ...input, target });
+  assert.throws(() => generateFiles(settings, templates, conflicting), { field: 'target' });
 });
 
 test('rejects invalid input before exposing files', () => {
@@ -102,11 +133,26 @@ test('exports a release asset with its filename and executable mode', () => {
   assert.deepEqual(vendor.files, [{ target: input.target, executable: true }]);
 });
 
-test('accepts GitHub tags outside SemVer', () => {
+test('syncs unsupported tag names without asking Renovate to track them', () => {
   const files = generateFiles({ ...input, tag: 'snapshot-2026-12-09' }, templates);
   const [vendor] = JSON.parse(files['vendored.json']).vendors;
   assert.equal(vendor.currentValue, 'snapshot-2026-12-09');
-  assert.equal(vendor.versioning, 'loose');
+  assert.equal(vendor.trackUpdates, false);
+  assert.equal(generateFiles({ ...input, mode: 'hosted', tag: 'snapshot-2026-12-09' }, templates)['.github/renovate.json5'], undefined);
+});
+
+test('validates imported entries and sends literal targets to Renovate', () => {
+  const manifest = addFile({ vendors: [] }, input);
+  const [entry] = manifest.vendors;
+  const target = './vendor/[draft].json';
+  entry.files[0].target = target;
+  const imported = importManifest({ vendors: [] }, JSON.stringify(manifest));
+  assert.equal(imported.vendors[0].files[0].target, target);
+  const files = generateFiles({ ...input, mode: 'self-hosted' }, templates, imported);
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', 'vendor/\\[draft\\].json']);
+  delete entry.fetch.repo;
+  assert.throws(() => importManifest({ vendors: [] }, JSON.stringify(manifest)), /actions\/checkout.*repository/);
 });
 
 test('imports an existing manifest and adds files across repositories and pins', () => {

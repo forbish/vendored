@@ -132,6 +132,7 @@
               <label><input type="radio" name="mode" value="self-hosted"><span><strong>Self-hosted Renovate</strong><small>Your runner refreshes files in the PR.</small></span></label>
               <label><input type="radio" name="mode" value="manual"><span><strong>Manual</strong><small>Update and sync sources yourself.</small></span></label>
             </div>
+            <label class="executable" id="commit-cli" hidden><input type="checkbox" name="commitCli" disabled> Track a CLI copy for local use at <code>vendor/vendored/sync-vendored.py</code></label>
           </fieldset>
         </form>
       </section>
@@ -158,7 +159,7 @@
       <div>
         <ol start="2">
           <li><span id="sync-help"></span><pre class="code" tabindex="0"><code id="sync-command"></code></pre></li>
-          <li>Review the diff and commit the setup, updated manifest, and vendored files together. Delete any formerly vendored files you also want removed from Git. <span id="commit-help"></span></li>
+          <li>Review the diff and commit the setup, updated manifest, and vendored files together. Delete any formerly vendored files you also want removed from Git.</li>
           <li id="mode-help"><a href="https://github.com/forbish/vendored#renovate">Renovate setup</a></li>
         </ol>
       </div>

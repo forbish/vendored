@@ -5,8 +5,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
 #
-# Re-running is safe: it only writes what is missing, refreshes the tool when it
-# differs, and never clobbers an existing Renovate config or manifest.
+# Set VENDORED_REPLACE=1 to replace a different file at the install path.
 set -eu
 
 REPO="forbish/vendored"
@@ -41,9 +40,17 @@ head -n 1 "$tmp" | grep -q '^#!' || {
 	exit 1
 }
 mkdir -p tools
+if [ -L "$TOOL_PATH" ] || [ -L tools ] || [ -d "$TOOL_PATH" ]; then
+	say "error: refusing to install through a symlink or over a directory" >&2
+	exit 1
+fi
 if [ -f "$TOOL_PATH" ] && cmp -s "$tmp" "$TOOL_PATH"; then
 	say "unchanged: $TOOL_PATH"
 else
+	if [ -e "$TOOL_PATH" ] && [ "${VENDORED_REPLACE:-0}" != 1 ]; then
+		say "error: $TOOL_PATH already exists; set VENDORED_REPLACE=1 to replace it" >&2
+		exit 1
+	fi
 	cp "$tmp" "$TOOL_PATH"
 	say "installed: $TOOL_PATH"
 fi

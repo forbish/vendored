@@ -53,7 +53,7 @@ input:not([type=radio], [type=checkbox]), button, select, textarea { border: 1px
 .inputs input, .inputs select { width: 100%; padding: .58rem .7rem; font: .9rem var(--mono); }
 input[aria-invalid=true] { border-color: var(--invalid); }
 input[type=radio], input[type=checkbox] { margin: .2rem 0 0; accent-color: var(--accent); }
-.executable { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; font-size: .9rem; }
+.executable:not([hidden]) { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; font-size: .9rem; }
 .manifest-import { margin: 1rem 0; }
 .manifest-import summary { cursor: pointer; color: var(--accent); }
 .manifest-import label { display: block; margin: .65rem 0 .25rem; }

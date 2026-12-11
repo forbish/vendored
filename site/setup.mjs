@@ -2,6 +2,7 @@ const driftPath = '.github/workflows/vendored-sync.yml';
 const renovatePath = '.github/renovate.json5';
 const runnerPath = '.github/renovate-runner.json';
 const renovateWorkflowPath = '.github/workflows/renovate.yml';
+const cliTarget = 'vendor/vendored/sync-vendored.py';
 const reservedTargets = [
   'vendored.json', 'tools/sync-vendored.py', driftPath, renovatePath, runnerPath, renovateWorkflowPath,
 ];
@@ -24,6 +25,14 @@ function gitRef(value) {
   return typeof value === 'string' && /^[a-z\d._+/-]+$/i.test(value) &&
     !value.startsWith('-') && !value.includes('..') &&
     value.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'));
+}
+
+function tagVersioning(tag) {
+  const semver = tag.match(/^v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([a-zA-Z\d-]+(?:\.[a-zA-Z\d-]+)*))?(?:\+[a-zA-Z\d-]+(?:\.[a-zA-Z\d-]+)*)?$/);
+  if (semver && !semver[1]?.split('.').some(part => /^0\d+$/.test(part))) return 'semver';
+  const prefix = tag.match(/^v?(\d+(?:\.\d+)*)/i)?.[1];
+  return prefix && prefix.split('.').length <= 6 &&
+    (!/^[a-f\d]{7,40}$/.test(tag) || /^\d+$/.test(tag)) ? 'loose' : null;
 }
 
 function vendorEntry({ sourceType, repository, tag, source, target, asset, url, digest, ref, commit, executable }) {
@@ -75,9 +84,12 @@ function vendorEntry({ sourceType, repository, tag, source, target, asset, url, 
   }
 
   if (!gitRef(tag)) reject('tag', 'Enter the GitHub tag, such as v7.0.1.');
-  const semver = /^v?\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i.test(tag);
+  const versioning = tagVersioning(tag);
   const datasource = sourceType === 'github-tagged-files' ? 'github-tags' : 'github-releases';
-  return { ...vendor, datasource, versioning: semver ? 'semver' : 'loose', currentValue: tag };
+  return {
+    ...vendor, datasource, versioning: versioning ?? 'loose', currentValue: tag,
+    ...(versioning ? {} : { trackUpdates: false }),
+  };
 }
 
 function sameSettings(first, second) {
@@ -92,8 +104,16 @@ function sameSource(first, second) {
     sameSettings(firstFetch, secondFetch) && sameSettings(firstPin, secondPin);
 }
 
+function normalizedTarget(target) {
+  return target.split('/').filter(part => part && part !== '.').join('/');
+}
+
 function targetKey(target) {
-  return target.replaceAll('\\', '/').split('/').filter(part => part && part !== '.').join('/').toLowerCase();
+  return normalizedTarget(target).toLowerCase();
+}
+
+export function isCliDestination(target) {
+  return targetKey(target) === cliTarget;
 }
 
 function appendTargets(targets, files) {
@@ -133,6 +153,48 @@ export function addFile(manifest, settings) {
   return mergeVendor(manifest, vendorEntry({ ...settings, sourceType }));
 }
 
+function validateImportedVendor(vendor) {
+  const text = value => typeof value === 'string' && value.length > 0;
+  const invalid = message => { throw new Error(`Source ${vendor?.id ?? '(missing ID)'}: ${message}`); };
+  const type = vendor?.fetch?.type;
+  const rawFile = type === 'github-tagged-files' || type === 'github-ref-files';
+  const release = type === 'github-release-asset';
+  if (!text(vendor?.id) || !Array.isArray(vendor.files) || !vendor.files.length) invalid('an ID and a file list are required.');
+  if (!rawFile && !release && type !== 'url-files') invalid('unsupported fetch type.');
+  if (vendor.trackUpdates !== undefined && typeof vendor.trackUpdates !== 'boolean') {
+    invalid('trackUpdates must be a boolean.');
+  }
+  if (rawFile || release) {
+    if (!text(vendor.fetch.repo) || !/^[\w-]+\/[\w.-]+$/.test(vendor.fetch.repo)) invalid('a GitHub repository is required.');
+    if (![vendor.datasource, vendor.depName, vendor.versioning, vendor.currentValue].every(text)) {
+      invalid('Renovate metadata and the current pin are required.');
+    }
+  }
+  if (type === 'github-ref-files' && !/^[a-f\d]{40}$/i.test(vendor.currentDigest)) invalid('a commit SHA is required.');
+  if (release && !text(vendor.fetch.asset)) invalid('an asset filename is required.');
+  for (const file of vendor.files) {
+    if (!text(file?.target) || !targetKey(file.target) || /^[\/\\]|^[a-z]:|[\\\u0000-\u001f]/i.test(file.target) ||
+        file.target.split('/').some(part => ['..', '.git'].includes(part.toLowerCase())) ||
+        reservedTargets.some(path => {
+          const key = targetKey(file.target);
+          return key === path || key.startsWith(path + '/') || path.startsWith(key + '/');
+        })) invalid('a relative destination outside the setup files is required.');
+    if (file.executable !== undefined && typeof file.executable !== 'boolean') invalid('executable must be a boolean.');
+    if (file.digest !== undefined && !/^sha256:[a-f\d]{64}$/.test(file.digest)) invalid('invalid SHA-256 digest.');
+    if (file.digestSource !== undefined && (!file.digest || !text(file.digestSource))) invalid('digestSource needs a digest and source URL.');
+    if (rawFile && (!text(file.source) || file.source.startsWith('/') || file.source.split('/').includes('..'))) {
+      invalid('a relative upstream file is required.');
+    }
+    if (type === 'url-files') {
+      let url;
+      try { url = new URL(file.url); } catch { invalid('a download URL is required.'); }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !file.digest) {
+        invalid('an HTTP(S) download URL without credentials and a SHA-256 digest are required.');
+      }
+    }
+  }
+}
+
 export function importManifest(manifest, text) {
   let incoming;
   try {
@@ -140,12 +202,10 @@ export function importManifest(manifest, text) {
   } catch {
     throw new Error('Paste or choose a valid JSON manifest.');
   }
-  if (!Array.isArray(incoming?.vendors) || incoming.vendors.some(vendor =>
-    typeof vendor?.id !== 'string' || !vendor.id || typeof vendor.fetch?.type !== 'string' ||
-    !Array.isArray(vendor.files) || vendor.files.length === 0 ||
-    vendor.files.some(file => typeof file?.target !== 'string' || !targetKey(file.target)))) {
+  if (!Array.isArray(incoming?.vendors)) {
     throw new Error('The manifest needs a vendors array with source IDs, fetch types and file targets.');
   }
+  incoming.vendors.forEach(validateImportedVendor);
   if (new Set(incoming.vendors.map(vendor => vendor.id)).size !== incoming.vendors.length) {
     throw new Error('The imported manifest has duplicate vendor IDs.');
   }
@@ -157,8 +217,23 @@ export function importManifest(manifest, text) {
 
 export function renovateTargets(manifest) {
   return manifest.vendors
-    .filter(vendor => vendor.depName && vendor.datasource && vendor.currentValue)
+    .filter(vendor => vendor.trackUpdates !== false && vendor.depName && vendor.datasource && vendor.currentValue)
     .flatMap(vendor => vendor.files.map(file => file.target));
+}
+
+export function withCliCopy(manifest, settings, cliRef) {
+  if (settings.mode === 'self-hosted' && settings.commitCli) {
+    const entry = vendorEntry({
+      sourceType: 'github-ref-files', repository: 'forbish/vendored', ref: 'main',
+      commit: cliRef, source: 'tools/sync-vendored.py', target: cliTarget, executable: true,
+    });
+    const existing = manifest.vendors.find(vendor => vendor.files.some(file =>
+      isCliDestination(file.target) && file.source === entry.files[0].source
+    ) && sameSource(vendor, { ...entry, currentDigest: vendor.currentDigest }) &&
+      /^[a-f\d]{40}$/i.test(vendor.currentDigest));
+    if (!existing) return mergeVendor(manifest, entry);
+  }
+  return manifest;
 }
 
 export function generateFiles(settings, templates, manifest = addFile({ vendors: [] }, settings)) {
@@ -166,6 +241,7 @@ export function generateFiles(settings, templates, manifest = addFile({ vendors:
   if (!gitRef(branch)) {
     reject('branch', 'Enter the default Git branch, such as main or release/stable.');
   }
+  manifest = withCliCopy(manifest, settings, templates.cliRef);
 
   const files = {
     'vendored.json': json({ $schema: templates.manifestSchema, ...manifest }),
@@ -179,7 +255,9 @@ export function generateFiles(settings, templates, manifest = addFile({ vendors:
   } else if (mode === 'self-hosted') {
     const config = structuredClone(templates.selfHosted);
     const rule = config.packageRules.find(rule => rule.postUpgradeTasks);
-    rule.postUpgradeTasks.fileFilters = ['vendored.json', ...targets];
+    rule.postUpgradeTasks.fileFilters = [
+      'vendored.json', ...targets.map(target => normalizedTarget(target).replace(/[\\*?[\]{}()!+#@]/g, '\\$&')),
+    ];
     files[renovatePath] = json(config);
     files[runnerPath] = templates.runner;
     files[renovateWorkflowPath] = templates.renovateWorkflow;
