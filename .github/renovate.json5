@@ -32,6 +32,12 @@
       ],
       "matchUpdateTypes": ["digest", "patch", "minor"],
       "automerge": true
+    },
+    {
+      "matchFileNames": [".github/workflows/release.yml"],
+      "groupName": "Publishing workflow dependencies",
+      "groupSlug": "publishing-workflow-dependencies",
+      "automerge": false
     }
   ]
 }
