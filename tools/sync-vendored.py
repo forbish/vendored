@@ -140,7 +140,6 @@ class Vendor:
     versioning: str | None = None
     current_value: str | None = None
     current_digest: str | None = None
-    update_group: str | None = None
     extract_version: str | None = None
 
 
@@ -336,11 +335,16 @@ def parse_vendor_files(
     return tuple(files)
 
 
-def load_manifest(path: Path) -> Manifest:
+def read_manifest(path: Path) -> str:
     try:
-        text = path.read_text()
+        return path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise SyncError(f"manifest not found: {path}") from exc
+
+
+def load_manifest(path: Path, *, text: str | None = None) -> Manifest:
+    if text is None:
+        text = read_manifest(path)
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -392,9 +396,6 @@ def load_manifest(path: Path) -> Manifest:
         current_digest = optional_string(
             vendor_object.get("currentDigest"), f"vendors[{index}].currentDigest"
         )
-        update_group = optional_string(
-            vendor_object.get("updateGroup"), f"vendors[{index}].updateGroup"
-        )
         extract_version = optional_string(
             vendor_object.get("extractVersion"), f"vendors[{index}].extractVersion"
         )
@@ -412,7 +413,6 @@ def load_manifest(path: Path) -> Manifest:
             current_digest=current_digest,
             fetch=fetch,
             files=parse_vendor_files(vendor_object, index, fetch),
-            update_group=update_group,
             extract_version=extract_version,
         )
         vendors.append(vendor)
@@ -460,7 +460,21 @@ def resolve_target(repo_root: Path, relative_target: Path) -> Path:
         raise ValueError(f"target escapes repository: {relative_target}") from exc
     if any(part.casefold() == ".git" for part in (*relative_target.parts, *resolved_relative.parts)):
         raise ValueError(f"target must stay outside Git metadata: {relative_target}")
+    if not resolved_relative.parts:
+        raise ValueError(f"target must be a file inside the repository: {relative_target}")
     return resolved_target
+
+
+def validate_targets(repo_root: Path, manifest_path: Path, manifest: Manifest) -> None:
+    seen: dict[str, Path] = {manifest_path.resolve().as_posix().casefold(): manifest_path}
+    for vendor in manifest.vendors:
+        for file in vendor.files:
+            target = resolve_target(repo_root, file.target)
+            key = target.as_posix().casefold()
+            for other, path in seen.items():
+                if key == other or key.startswith(other + "/") or other.startswith(key + "/"):
+                    raise ValueError(f"{vendor.id}: target {file.target} overlaps {path}")
+            seen[key] = file.target
 
 
 def is_executable(path: Path) -> bool:
@@ -513,27 +527,33 @@ def _stage_file(target: Path, staging: ExitStack) -> Path:
     return directory / "new"
 
 
-def _stage_manifest_digests(
-    manifest_path: Path,
+def manifest_with_digests(
+    snapshot: str,
     vendor_id: str,
-    digest_updates: dict[str, tuple[str, str | None]],
-    staging: ExitStack,
-) -> Path:
-    raw = json.loads(manifest_path.read_text())
+    digest_updates: dict[Path, tuple[str, str | None]],
+) -> str:
+    raw = json.loads(snapshot)
     for vendor_entry in raw["vendors"]:
         if vendor_entry["id"] == vendor_id:
             for file_entry in vendor_entry["files"]:
-                target = file_entry.get("target")
+                target = Path(file_entry["target"])
                 if target in digest_updates:
                     digest, source = digest_updates[target]
                     file_entry["digest"] = digest
                     if source is not None:
                         file_entry["digestSource"] = source
             break
-    tmp = _stage_file(manifest_path, staging)
-    tmp.write_text(json.dumps(raw, indent=2) + "\n")
-    shutil.copymode(manifest_path, tmp)
-    return tmp
+    return json.dumps(raw, indent=2) + "\n"
+
+
+@dataclass
+class ManifestSnapshot:
+    path: Path
+    text: str
+
+    def verify(self) -> None:
+        if not self.path.is_file() or read_manifest(self.path) != self.text:
+            raise SyncError(f"manifest changed during sync: {self.path}")
 
 
 def _publish_files(replacements: dict[Path, Path], staging: ExitStack) -> None:
@@ -596,19 +616,14 @@ def sync_vendor(
     check: bool,
     urlopen: UrlOpen = default_urlopen,
     manifest_path: Path | None = None,
+    snapshot: ManifestSnapshot | None = None,
 ) -> list[Path]:
     manifest_path = (manifest_path or repo_root / MANIFEST_PATH).resolve()
+    if snapshot is None and not check:
+        snapshot = ManifestSnapshot(manifest_path, read_manifest(manifest_path))
     replacements: dict[Path, Path] = {}
-    digest_updates: dict[str, tuple[str, str | None]] = {}
-    with ExitStack() as locks, ExitStack() as staging:
-        if not check:
-            lock = manifest_path.with_name(manifest_path.name + ".sync-lock")
-            try:
-                lock.mkdir()
-            except FileExistsError as exc:
-                raise SyncError(f"another sync holds {lock}") from exc
-            locks.callback(lock.rmdir)
-
+    digest_updates: dict[Path, tuple[str, str | None]] = {}
+    with ExitStack() as staging:
         for item in plan_vendor_sync(vendor):
             target = resolve_target(repo_root, item.target)
             source = item.url if vendor.fetch.type != "url-files" else None
@@ -644,13 +659,19 @@ def sync_vendor(
             if fetched_digest != item.digest or (
                 source is not None and source != item.digest_source
             ):
-                digest_updates[item.target.as_posix()] = (fetched_digest, source)
+                digest_updates[item.target] = (fetched_digest, source)
 
-        if digest_updates:
-            replacements[manifest_path] = _stage_manifest_digests(
-                manifest_path, vendor.id, digest_updates, staging
-            )
-        _publish_files(replacements, staging)
+        if snapshot is not None:
+            updated = snapshot.text
+            if digest_updates:
+                updated = manifest_with_digests(snapshot.text, vendor.id, digest_updates)
+                tmp = _stage_file(manifest_path, staging)
+                tmp.write_text(updated, encoding="utf-8")
+                shutil.copymode(manifest_path, tmp)
+                replacements[manifest_path] = tmp
+            snapshot.verify()
+            _publish_files(replacements, staging)
+            snapshot.text = updated
     return list(replacements)
 
 
@@ -687,6 +708,7 @@ RENOVATE_CONFIG_LOCATIONS = (
     ".renovaterc.json5",
 )
 
+VENDORED_ACTION_REF = "ed140f4701cdd58eed93791c2e07ba3fe3d31efa"
 BOOTSTRAP_WORKFLOW = """name: vendored-sync-check
 
 on:
@@ -704,14 +726,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
       - name: Verify vendored sources are in sync
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/sync-vendored.py --check
-"""
+        uses: forbish/vendored@ACTION_REF
+""".replace("ACTION_REF", VENDORED_ACTION_REF)
 
 
 def find_renovate_config(root: Path) -> Path | None:
@@ -900,26 +919,40 @@ def main(
     manifest_path = (
         Path(args.manifest).resolve() if args.manifest else repo_root / MANIFEST_PATH
     )
-    manifest = load_manifest(manifest_path)
-    selected = manifest.select(args.vendor_ids, args.fetch_types)
-    for vendor in selected:
-        updated = sync_vendor(
-            repo_root,
-            vendor,
-            check=args.check,
-            urlopen=urlopen,
-            manifest_path=manifest_path,
-        )
-        if args.check:
-            print(f"{vendor.id}: ok")
-        elif updated:
-            for path in updated:
-                display_path = (
-                    path.relative_to(repo_root) if path.is_relative_to(repo_root) else path
-                )
-                print(f"{vendor.id}: updated {display_path.as_posix()}")
-        else:
-            print(f"{vendor.id}: no changes")
+    manifest_path = manifest_path.resolve()
+    with ExitStack() as locks:
+        if not args.check:
+            lock = manifest_path.with_name(manifest_path.name + ".sync-lock")
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise SyncError(f"another sync holds {lock}") from exc
+            except FileNotFoundError as exc:
+                raise SyncError(f"manifest not found: {manifest_path}") from exc
+            locks.callback(lock.rmdir)
+
+        text = read_manifest(manifest_path)
+        manifest = load_manifest(manifest_path, text=text)
+        validate_targets(repo_root, manifest_path, manifest)
+        selected = manifest.select(args.vendor_ids, args.fetch_types)
+        snapshot = None if args.check else ManifestSnapshot(manifest_path, text)
+        for vendor in selected:
+            updated = sync_vendor(
+                repo_root,
+                vendor,
+                check=args.check,
+                urlopen=urlopen,
+                manifest_path=manifest_path,
+                snapshot=snapshot,
+            )
+            if args.check:
+                print(f"{vendor.id}: ok")
+            elif updated:
+                for path in updated:
+                    display_path = path.relative_to(repo_root) if path.is_relative_to(repo_root) else path
+                    print(f"{vendor.id}: updated {display_path.as_posix()}")
+            else:
+                print(f"{vendor.id}: no changes")
     return 0
 
 

@@ -2,6 +2,8 @@ import email.message
 import hashlib
 import importlib.util
 import json
+import os
+import re
 import stat
 import sys
 import urllib.error
@@ -62,6 +64,47 @@ def write_json(path: Path, payload: object) -> None:
 def touch(path: Path, content: bytes = b"") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
+
+
+def url_vendor(target: str) -> dict:
+    return {
+        "id": target,
+        "fetch": {"type": "url-files"},
+        "files": [{
+            "target": target,
+            "url": "https://example.com/original",
+            "digest": "sha256:" + hashlib.sha256(b"original").hexdigest(),
+        }],
+    }
+
+
+@pytest.mark.parametrize("other", ["./out", "out/sub"])
+def test_sync_rejects_overlapping_targets_before_downloading(tmp_path, other):
+    write_json(tmp_path / "vendored.json", {"vendors": [url_vendor("out"), url_vendor(other)]})
+    with pytest.raises(ValueError, match="overlaps"):
+        main([], repo_root=tmp_path, urlopen=lambda _: pytest.fail("unexpected download"))
+
+
+def test_sync_records_digest_for_normalized_target(tmp_path):
+    write_json(tmp_path / "vendored.json", {"vendors": [url_vendor("./out")]})
+    assert main([], repo_root=tmp_path, urlopen=lambda _: FakeResponse(b"updated")) == 0
+    assert main(["--check"], repo_root=tmp_path) == 0
+
+
+def test_sync_aborts_if_manifest_changes_while_fetching(tmp_path):
+    manifest = tmp_path / "vendored.json"
+    vendor = url_vendor("out")
+    write_json(manifest, {"vendors": [vendor]})
+
+    def edit_during_fetch(_url):
+        vendor["files"][0]["url"] = "https://example.com/new"
+        write_json(manifest, {"vendors": [vendor]})
+        return FakeResponse(b"updated")
+
+    with pytest.raises(SyncError, match="manifest changed"):
+        main([], repo_root=tmp_path, urlopen=edit_during_fetch)
+    assert not (tmp_path / "out").exists()
+    assert json.loads(manifest.read_text()) == {"vendors": [vendor]}
 
 
 def test_build_request_adds_token_for_github_hosts() -> None:
@@ -554,6 +597,7 @@ def test_sync_vendor_writes_tagged_files_as_exact_bytes(tmp_path: Path) -> None:
     ).read_bytes() == payload
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bits")
 def test_sync_vendor_writes_release_asset_and_sets_executable_bit(
     tmp_path: Path,
 ) -> None:
@@ -694,6 +738,7 @@ def test_sync_vendor_check_detects_content_drift(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bits")
 def test_sync_vendor_check_detects_missing_executable_bit(tmp_path: Path) -> None:
     repo_root = tmp_path / "repo"
     manifest_path = repo_root / "vendored.json"
@@ -1051,6 +1096,7 @@ def test_sync_vendor_url_files_updates_only_changed_file(tmp_path: Path) -> None
     assert repo_root / ".vscode/schemas/renovate-global-schema.json" not in updated
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bits")
 def test_sync_vendor_url_files_sets_executable_bit(tmp_path: Path) -> None:
     repo_root = tmp_path / "repo"
     manifest_path = repo_root / "vendored.json"
@@ -1084,6 +1130,7 @@ def test_sync_vendor_url_files_sets_executable_bit(tmp_path: Path) -> None:
     assert is_executable(target)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bits")
 def test_sync_vendor_url_files_check_detects_missing_executable_bit(
     tmp_path: Path,
 ) -> None:
@@ -1117,6 +1164,7 @@ def test_sync_vendor_url_files_check_detects_missing_executable_bit(
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX executable bits")
 def test_sync_vendor_url_files_restores_executable_bit_when_content_is_unchanged(
     tmp_path: Path,
 ) -> None:
@@ -1668,7 +1716,9 @@ def test_write_bootstrap_creates_files(tmp_path: Path) -> None:
     assert actions[workflow] == "wrote"
     assert "github>forbish/vendored" in renovate.read_text()
     assert "postUpgradeTasks" not in renovate.read_text()
-    assert "sync-vendored.py --check" in workflow.read_text()
+    workflow_text = workflow.read_text()
+    assert re.search(r"uses: forbish/vendored@[0-9a-f]{40}\b", workflow_text)
+    assert "tools/sync-vendored.py" not in workflow_text
 
 
 def test_write_bootstrap_seeds_valid_starter_manifest(tmp_path: Path) -> None:

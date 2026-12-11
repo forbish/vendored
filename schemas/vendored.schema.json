@@ -52,7 +52,12 @@
         },
         "updateGroup": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "deprecated": true
+        },
+        "trackUpdates": {
+          "description": "Set false to sync the pinned file without having Renovate track upstream updates.",
+          "type": "boolean"
         },
         "extractVersion": {
           "type": "string",
