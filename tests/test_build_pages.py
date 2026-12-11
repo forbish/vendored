@@ -25,9 +25,11 @@ def test_pages_build_is_standalone(tmp_path: Path, published_ref: str | None) ->
     assert action_pin is not None
     if published_ref:
         assert action_pin[1] == published_ref
+    else:
+        assert action_pin[1] == "4462537ebb8f24327fae7b78a9b40d0bc68796d6"
+    assert config["cliTag"] == "v1.0.0"
     assert "tools/sync-vendored.py" not in config["drift"]
     assert config["cliUrl"].endswith(f"/{action_pin[1]}/tools/sync-vendored.py")
-    assert config["cliRef"] == action_pin[1]
     command = config["selfHosted"]["packageRules"][0]["postUpgradeTasks"]["commands"][0]
     assert command == "python3 /usr/local/bin/sync-vendored --root . --id={{{depName}}}"
     allowed, = json.loads(config["runner"])["allowedCommands"]

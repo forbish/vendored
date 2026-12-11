@@ -1,6 +1,6 @@
 # Vendored
 
-Vendored extends Renovate to track external files in your Git repository, including configs, scripts, schemas, and release assets. Declare each source and destination in `vendored.json`. The sync tool copies the pinned bytes and checks for drift. Renovate can propose new GitHub pins, and a self-hosted runner can refresh the files in the same PR. The sync tool also supports direct URLs with pinned checksums.
+Vendored is a Renovate extension for syncing upstream files into your Git repository. Use it for scripts, configs, and schemas that you commit alongside your own code. Declare what to copy and where it belongs in `vendored.json`. Renovate finds new versions, and Vendored copies the pinned bytes and checks for drift. Self-hosted Renovate can include the refreshed files in the same PR.
 
 ## Quick start
 
@@ -10,13 +10,13 @@ The Renovate preset tracks the root `vendored.json`. Tags that the wizard cannot
 
 ### Local CLI
 
-The wizard gives you a one-off sync command that downloads the same CLI version used by CI. For repeated local syncs, choose the wizard's tracked CLI copy in self-hosted mode or run the installer from the repository root with Python 3.10 or newer:
+The wizard and installer use the verified commit for the current stable Vendored release. The wizard's one-off sync, drift Action, and self-hosted runner use that same commit. For repeated local syncs, choose the wizard's tracked CLI copy in self-hosted mode or run the installer from the repository root with Python 3.10 or newer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/forbish/vendored/main/install.sh | sh
 ```
 
-The installer writes the sync script, an empty manifest, and the Action-based drift workflow. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. If your default branch has a different name, change `main` in the drift workflow's push filter. To refresh a different installed copy, review the existing file and rerun the installer with `VENDORED_REPLACE=1` set for `sh`.
+The installer writes the sync script, an empty manifest, and the Action-based drift workflow. It creates a Renovate config if one is missing and gives wiring instructions for existing configs it cannot safely edit. If your default branch has a different name, change `main` in the drift workflow's push filter. To refresh a different installed copy, review the existing file and rerun the installer with `VENDORED_REPLACE=1` set for `sh`. Set `VENDORED_REF` for `sh` to install an explicitly chosen ref.
 
 Put this example in `vendored.json`. It copies the license from a tagged GitHub repository into `vendor/`.
 
@@ -64,13 +64,13 @@ Install the [Mend Renovate app](https://github.com/apps/renovate) and keep `"git
 
 Use this path if you want the files and digests in Renovate’s initial PR. Run one Renovate instance per repo to avoid competing update PRs.
 
-The example workflow downloads a commit-pinned CLI and mounts it read-only at `/usr/local/bin/sync-vendored` inside the Renovate container. The published wizard uses the same Vendored commit for that download, the drift Action, and the initial tracked CLI copy. If you host Renovate separately, install the pinned CLI at that path in its execution environment.
+The example workflow downloads the release-pinned CLI and mounts it read-only at `/usr/local/bin/sync-vendored` inside the Renovate container. If you host Renovate separately, install the pinned CLI at that path in its execution environment.
 
 1. Merge the [repo config example](examples/renovate.json5) into the existing Renovate config. Its `fileFilters` cover `vendored.json` and `vendor/**`. List any targets elsewhere explicitly.
 2. Add or merge the [runner config](examples/renovate-runner.json) at `.github/renovate-runner.json` and the wizard's workflow at `.github/workflows/renovate.yml`. For manual setup, copy the [workflow template](examples/renovate-workflow.yml.in) and replace `VENDORED_CLI_REF` with the Vendored Action's pinned commit. If migrating an existing setup, replace the old checkout-script command and its allowlist entry together.
 3. Set `RENOVATE_TOKEN` as an Actions secret using a bot credential scoped to this repo with permission to read issues, write branches, and open PRs. Run the **Renovate** workflow and check that its PR includes the pin, digests, and synced files. If your repo requires signed commits, use the GitHub App setup with `platformCommit` enabled. [Renovate Action authentication](https://github.com/renovatebot/github-action#example-with-github-app)
 
-Select **Track a CLI copy for local use** in the wizard to add `vendor/vendored/sync-vendored.py` to the manifest. The first sync creates it. Renovate tracks the upstream `main` commit and refreshes the copy in its PRs. Run it locally with `python3 vendor/vendored/sync-vendored.py --root .`. The workflow's runner pin is maintained separately.
+Select **Track a CLI copy for local use** in the wizard to add `vendor/vendored/sync-vendored.py` to the manifest. The first sync creates it. Renovate follows published Vendored releases and refreshes the copy in its PRs. The same option switches an imported CLI entry that tracked `main` to release tags. Run sync before committing a migrated manifest. Run the checked-in CLI with `python3 vendor/vendored/sync-vendored.py --root .`. The runner's executable pin is maintained separately.
 
 This repo uses the same sync tool to track the [Renovate schema](.github/renovate-schema.json) beside its own [bot config](.github/renovate.json5).
 

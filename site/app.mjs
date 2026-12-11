@@ -170,7 +170,7 @@ function render() {
   }
   files.replaceChildren();
   try {
-    renderManifestTable(withCliCopy(manifest, settings, templates.cliRef));
+    renderManifestTable(withCliCopy(manifest, settings, templates.cliTag));
     if (!manifestEdited && !settings.commitCli) throw new Error('Add a file or import your manifest to generate setup files.');
     generated = generateFiles(settings, templates, manifest);
   } catch (error) {
