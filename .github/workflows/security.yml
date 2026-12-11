@@ -32,7 +32,13 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                language: [python, javascript-typescript, actions]
+                include:
+                    - language: python
+                      category: ".github/workflows/security.yml:codeql"
+                    - language: javascript-typescript
+                      category: "/language:javascript-typescript"
+                    - language: actions
+                      category: "/language:actions"
         permissions:
             actions: read
             contents: read
@@ -50,7 +56,7 @@ jobs:
             - name: Analyze
               uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
               with:
-                  category: "/language:${{ matrix.language }}"
+                  category: ${{ matrix.category }}
 
     codeql:
         needs: codeql-scan
