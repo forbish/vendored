@@ -1,0 +1,41 @@
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize("published_ref", [None, "a" * 40])
+def test_pages_build_is_standalone(tmp_path: Path, published_ref: str | None) -> None:
+    builder = Path(__file__).resolve().parents[1] / "tools" / "build-pages.py"
+    command = [sys.executable, str(builder), str(tmp_path)]
+    if published_ref:
+        command.extend(["--ref", published_ref])
+    subprocess.run(command, check=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["index.html"]
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    templates = re.search(r'<script type="application/json" id="wizard-templates">(.*?)</script>', html)
+    assert templates is not None
+    config = json.loads(templates[1])
+    assert "branches: [main]" in config["drift"]
+    action_pin = re.search(r"uses: forbish/vendored@([0-9a-f]{40})\b", config["drift"])
+    assert action_pin is not None
+    if published_ref:
+        assert action_pin[1] == published_ref
+    assert "tools/sync-vendored.py" not in config["drift"]
+    assert config["cliUrl"].endswith(f"/{action_pin[1]}/tools/sync-vendored.py")
+    assert config["cliRef"] == action_pin[1]
+    command = config["selfHosted"]["packageRules"][0]["postUpgradeTasks"]["commands"][0]
+    assert command == "python3 /usr/local/bin/sync-vendored --root . --id={{{depName}}}"
+    allowed, = json.loads(config["runner"])["allowedCommands"]
+    assert re.fullmatch(allowed, command.replace("{{{depName}}}", "forbish/vendored"))
+    assert not re.fullmatch(allowed, "python3 tools/sync-vendored.py --id=forbish/vendored")
+    assert config["cliUrl"] in config["renovateWorkflow"]
+    assert ":/usr/local/bin/sync-vendored:ro" in config["renovateWorkflow"]
+    assert 'name="commitCli"' in html
+    assert 'function generateFiles' in html
+    assert '<script type="module" src=' not in html
+    assert "from './setup.mjs'" not in html

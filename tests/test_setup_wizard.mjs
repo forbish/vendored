@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { addFile, generateFiles, importManifest } from '../site/setup.mjs';
+
+const input = {
+  repository: 'actions/checkout',
+  tag: 'v7.0.1',
+  source: 'LICENSE',
+  target: 'vendor/checkout-LICENSE',
+  branch: 'main',
+  mode: 'manual',
+};
+const templates = {
+  manifestSchema: 'https://example.com/vendored.schema.json',
+  cliRef: 'a'.repeat(40),
+  drift: 'branches: [main]\n',
+  hosted: '{"extends":["github>forbish/vendored"]}\n',
+  selfHosted: { packageRules: [{ postUpgradeTasks: { fileFilters: ['vendored.json', 'vendor/**'] } }] },
+  runner: '{}\n',
+  renovateWorkflow: 'name: Renovate\n',
+};
+
+test('generates a manifest and drift workflow for the selected default branch', () => {
+  const files = generateFiles({ ...input, branch: 'release/stable' }, templates);
+  assert.deepEqual(Object.keys(files), ['vendored.json', '.github/workflows/vendored-sync.yml']);
+  assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
+    id: 'actions/checkout',
+    datasource: 'github-tags',
+    depName: 'actions/checkout',
+    versioning: 'semver',
+    currentValue: 'v7.0.1',
+    fetch: { type: 'github-tagged-files', repo: 'actions/checkout' },
+    files: [{ source: 'LICENSE', target: 'vendor/checkout-LICENSE' }],
+  });
+  assert.equal(files['.github/workflows/vendored-sync.yml'], 'branches: ["release/stable"]\n');
+});
+
+test('selects hosted or self-hosted files and tracks the exact target', () => {
+  const hosted = generateFiles({ ...input, mode: 'hosted' }, templates);
+  assert.equal(hosted['.github/renovate.json5'], templates.hosted);
+  assert.equal(Object.keys(hosted).length, 3);
+  const selfHosted = generateFiles({ ...input, target: 'schemas/checkout-LICENSE', mode: 'self-hosted' }, templates);
+  const config = JSON.parse(selfHosted['.github/renovate.json5']);
+  assert.deepEqual(config.packageRules[0].postUpgradeTasks.fileFilters, ['vendored.json', 'schemas/checkout-LICENSE']);
+  assert.equal(selfHosted['.github/renovate-runner.json'], templates.runner);
+  assert.equal(selfHosted['.github/workflows/renovate.yml'], templates.renovateWorkflow);
+  assert.equal(templates.selfHosted.packageRules[0].postUpgradeTasks.fileFilters[1], 'vendor/**');
+  assert.equal(JSON.parse(selfHosted['vendored.json']).vendors.length, 1);
+});
+
+test('opts into tracking a CLI copy alongside a direct URL in self-hosted mode', () => {
+  const settings = {
+    ...input, sourceType: 'url-files', mode: 'self-hosted', commitCli: 'on',
+    url: 'https://example.com/config.json', digest: 'b'.repeat(64),
+  };
+  const target = 'vendor/vendored/sync-vendored.py';
+  const files = generateFiles(settings, templates);
+  const manifest = JSON.parse(files['vendored.json']);
+  assert.equal(manifest.vendors.length, 2);
+  assert.deepEqual(manifest.vendors[1], {
+    id: 'forbish/vendored',
+    depName: 'forbish/vendored',
+    fetch: { type: 'github-ref-files', repo: 'forbish/vendored' },
+    datasource: 'git-refs',
+    packageName: 'https://github.com/forbish/vendored',
+    versioning: 'git',
+    currentValue: 'main',
+    currentDigest: templates.cliRef,
+    files: [{ source: 'tools/sync-vendored.py', target, executable: true }],
+  });
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', target]);
+  manifest.vendors[1].currentDigest = 'c'.repeat(40);
+  assert.deepEqual(JSON.parse(generateFiles(settings, templates, manifest)['vendored.json']), manifest);
+  assert.equal(JSON.parse(generateFiles({ ...settings, mode: 'manual' }, templates)['vendored.json']).vendors.length, 1);
+  const conflicting = addFile({ vendors: [] }, { ...input, target });
+  assert.throws(() => generateFiles(settings, templates, conflicting), { field: 'target' });
+});
+
+test('rejects invalid input before exposing files', () => {
+  for (const change of [
+    { repository: 'https://github.com/actions/checkout' },
+    { tag: 'invalid tag' },
+    { source: '../LICENSE' },
+    { target: '/LICENSE' },
+    { target: 'nested/.GIT/config' },
+    { target: 'tools/sync-vendored.py' },
+    { target: 'vendor/*/LICENSE' },
+    { branch: 'main\n malicious: true' },
+  ]) assert.throws(() => generateFiles({ ...input, ...change }, templates));
+});
+
+test('exports a versionless direct URL with a checksum and no Renovate config', () => {
+  const digest = 'a'.repeat(64);
+  const files = generateFiles({
+    ...input, sourceType: 'url-files', mode: 'self-hosted', url: 'https://example.com/project/config.json', digest,
+  }, templates);
+  assert.deepEqual(Object.keys(files), ['vendored.json', '.github/workflows/vendored-sync.yml']);
+  assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
+    id: input.target,
+    fetch: { type: 'url-files' },
+    files: [{ target: input.target, url: 'https://example.com/project/config.json', digest: 'sha256:' + digest }],
+  });
+  assert.throws(() => generateFiles({ ...input, sourceType: 'url-files', url: 'https://example.com/file', digest: 'wrong' }, templates), { field: 'digest' });
+});
+
+test('exports a GitHub commit pin for a reference without a release version', () => {
+  const commit = 'a'.repeat(40);
+  const files = generateFiles({
+    ...input, sourceType: 'github-ref-files', ref: 'main', commit, mode: 'hosted', source: 'docs/User Guide.md',
+  }, templates);
+  assert.deepEqual(JSON.parse(files['vendored.json']).vendors[0], {
+    id: input.repository,
+    datasource: 'git-refs',
+    depName: input.repository,
+    packageName: 'https://github.com/actions/checkout',
+    versioning: 'git',
+    currentValue: 'main',
+    currentDigest: commit,
+    fetch: { type: 'github-ref-files', repo: input.repository },
+    files: [{ target: input.target, source: 'docs/User Guide.md' }],
+  });
+  assert.ok(files['.github/renovate.json5']);
+  assert.throws(() => generateFiles({ ...input, sourceType: 'github-ref-files', ref: 'main', commit: 'main' }, templates), { field: 'commit' });
+});
+
+test('exports a release asset with its filename and executable mode', () => {
+  const files = generateFiles({
+    ...input, sourceType: 'github-release-asset', asset: 'tool-linux-amd64', executable: 'on',
+  }, templates);
+  const [vendor] = JSON.parse(files['vendored.json']).vendors;
+  assert.deepEqual(vendor.fetch, { type: 'github-release-asset', repo: input.repository, asset: 'tool-linux-amd64' });
+  assert.deepEqual(vendor.files, [{ target: input.target, executable: true }]);
+});
+
+test('syncs unsupported tag names without asking Renovate to track them', () => {
+  const files = generateFiles({ ...input, tag: 'snapshot-2026-12-09' }, templates);
+  const [vendor] = JSON.parse(files['vendored.json']).vendors;
+  assert.equal(vendor.currentValue, 'snapshot-2026-12-09');
+  assert.equal(vendor.trackUpdates, false);
+  assert.equal(generateFiles({ ...input, mode: 'hosted', tag: 'snapshot-2026-12-09' }, templates)['.github/renovate.json5'], undefined);
+});
+
+test('validates imported entries and sends literal targets to Renovate', () => {
+  const manifest = addFile({ vendors: [] }, input);
+  const [entry] = manifest.vendors;
+  const target = './vendor/[draft].json';
+  entry.files[0].target = target;
+  const imported = importManifest({ vendors: [] }, JSON.stringify(manifest));
+  assert.equal(imported.vendors[0].files[0].target, target);
+  const files = generateFiles({ ...input, mode: 'self-hosted' }, templates, imported);
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', 'vendor/\\[draft\\].json']);
+  delete entry.fetch.repo;
+  assert.throws(() => importManifest({ vendors: [] }, JSON.stringify(manifest)), /actions\/checkout.*repository/);
+});
+
+test('imports an existing manifest and adds files across repositories and pins', () => {
+  const original = {
+    $schema: './schemas/custom.json',
+    vendors: [{
+      id: 'existing',
+      depName: input.repository,
+      datasource: 'github-tags',
+      versioning: 'semver',
+      currentValue: input.tag,
+      fetch: { type: 'github-tagged-files', repo: input.repository },
+      files: [{ source: 'LICENSE', target: 'vendor/existing', digest: 'sha256:' + 'a'.repeat(64) }],
+    }],
+  };
+  let manifest = importManifest({ vendors: [] }, JSON.stringify(original));
+  manifest = addFile(manifest, { ...input, target: 'docs/README', source: 'README.md' });
+  manifest = addFile(manifest, { ...input, repository: 'owner/other', target: 'config/settings.json' });
+  manifest = addFile(manifest, { ...input, tag: 'v7.0.2', target: 'vendor/old-pin' });
+  assert.equal(manifest.$schema, original.$schema);
+  assert.equal(manifest.vendors[0].id, 'existing');
+  assert.deepEqual(manifest.vendors[0].files[0], original.vendors[0].files[0]);
+  assert.equal(manifest.vendors[0].files.length, 2);
+  assert.equal(manifest.vendors.length, 3);
+  assert.equal(new Set(manifest.vendors.map(vendor => vendor.id)).size, 3);
+  assert.throws(() => addFile(manifest, { ...input, target: 'vendor/existing' }), { field: 'target' });
+  const files = generateFiles({ ...input, mode: 'self-hosted' }, templates, manifest);
+  assert.deepEqual(JSON.parse(files['vendored.json']), manifest);
+  assert.deepEqual(JSON.parse(files['.github/renovate.json5']).packageRules[0].postUpgradeTasks.fileFilters,
+    ['vendored.json', 'vendor/existing', 'docs/README', 'config/settings.json', 'vendor/old-pin']);
+});
+
+test('merges a pasted manifest into the list without dropping pending files', () => {
+  const queued = addFile({ vendors: [] }, input);
+  const existing = addFile({ vendors: [] }, { ...input, repository: 'owner/another', target: 'vendor/another' });
+  const merged = importManifest(queued, JSON.stringify(existing));
+  assert.deepEqual(merged.vendors.map(vendor => vendor.id), ['owner/another', input.repository]);
+  assert.throws(() => importManifest(queued, '{"vendors":[null]}'));
+  assert.throws(() => importManifest(queued, JSON.stringify({ vendors: [
+    ...existing.vendors, { ...existing.vendors[0], id: 'duplicate-target' },
+  ] })), { field: 'target' });
+  assert.deepEqual(queued.vendors[0].files, [{ source: input.source, target: input.target }]);
+});

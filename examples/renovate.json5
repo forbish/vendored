@@ -1,4 +1,3 @@
-// Repository config for self-hosted Renovate. Merge into an existing config.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>forbish/vendored"],
@@ -7,9 +6,8 @@
       "matchManagers": ["custom.jsonata"],
       "matchFileNames": ["vendored.json"],
       "postUpgradeTasks": {
-        "commands": ["python3 tools/sync-vendored.py --id={{{depName}}}"],
+        "commands": ["python3 /usr/local/bin/sync-vendored --root . --id={{{depName}}}"],
         "installTools": { "python": {} },
-        // Add exact target paths outside vendor/ when needed.
         "fileFilters": ["vendored.json", "vendor/**"],
         "executionMode": "update"
       }

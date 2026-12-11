@@ -1,0 +1,59 @@
+"""Build the static setup wizard with the current installer and Renovate templates."""
+
+import argparse
+import json
+import re
+import runpy
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--ref", help="Published commit of the Action and CLI")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    installer = runpy.run_path(str(root / "tools/sync-vendored.py"))
+    examples = root / "examples"
+    bootstrap_ref = installer["VENDORED_ACTION_REF"]
+    cli_ref = args.ref or bootstrap_ref
+    if not re.fullmatch(r"[a-f0-9]{40}", cli_ref):
+        parser.error("--ref must be a full Git commit SHA")
+    drift = installer["BOOTSTRAP_WORKFLOW"].replace(bootstrap_ref, cli_ref)
+    if "branches: [main]" not in drift:
+        raise ValueError("The wizard must be updated to support the installer workflow's branch filter")
+
+    templates = {
+        "manifestSchema": json.loads(installer["STARTER_MANIFEST"])["$schema"],
+        "drift": drift,
+        "cliRef": cli_ref,
+        "cliUrl": f"https://raw.githubusercontent.com/forbish/vendored/{cli_ref}/tools/sync-vendored.py",
+        "hosted": installer["BOOTSTRAP_RENOVATE"],
+        "selfHosted": json.loads((examples / "renovate.json5").read_text(encoding="utf-8")),
+        "runner": (examples / "renovate-runner.json").read_text(encoding="utf-8"),
+        "renovateWorkflow": (examples / "renovate-workflow.yml.in").read_text(encoding="utf-8").replace(
+            "VENDORED_CLI_REF", cli_ref
+        ),
+    }
+    site = root / "site"
+    html = (site / "index.html").read_text(encoding="utf-8")
+    styles = (site / "style.css").read_text(encoding="utf-8")
+    setup = (site / "setup.mjs").read_text(encoding="utf-8")
+    app = (site / "app.mjs").read_text(encoding="utf-8")
+    setup_import, _, app_body = app.partition("\n")
+    if not setup_import.startswith("import { ") or not setup_import.endswith(" } from './setup.mjs';"):
+        raise ValueError("Wizard script no longer starts with its setup import")
+
+    data = json.dumps(templates).replace("<", "\\u003c")
+    scripts = (
+        f'<script type="application/json" id="wizard-templates">{data}</script>\n'
+        f'<script type="module">\n{setup}\n{app_body}</script>'
+    )
+    html = html.replace("<!-- wizard-styles -->", f"<style>\n{styles}</style>")
+    html = html.replace("<!-- wizard-app -->", scripts)
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / "index.html").write_text(html, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

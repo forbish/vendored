@@ -7,10 +7,10 @@
             "description": "Track manifest-driven vendored sources",
             "fileFormat": "json",
             "managerFilePatterns": [
-                "**/vendored.json"
+                "/^vendored\\.json$/"
             ],
             "matchStrings": [
-                "vendors.{ \"depName\": depName, \"packageName\": packageName, \"datasource\": datasource, \"currentValue\": currentValue, \"currentDigest\": currentDigest, \"versioning\": versioning, \"extractVersion\": extractVersion }"
+                "vendors[trackUpdates != false or $not($exists(trackUpdates))].{ \"depName\": depName, \"packageName\": packageName, \"datasource\": datasource, \"currentValue\": currentValue, \"currentDigest\": currentDigest, \"versioning\": versioning, \"extractVersion\": extractVersion }"
             ]
         }
     ]
