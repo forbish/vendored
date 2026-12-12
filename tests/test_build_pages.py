@@ -15,8 +15,14 @@ def test_pages_build_is_standalone(tmp_path: Path, published_ref: str | None) ->
         command.extend(["--ref", published_ref])
     subprocess.run(command, check=True)
 
-    assert [path.name for path in tmp_path.iterdir()] == ["index.html"]
+    assert {path.name for path in tmp_path.iterdir()} == {"index.html", "guide.html"}
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    guide = (tmp_path / "guide.html").read_text(encoding="utf-8")
+    assert 'href="guide.html"' in html
+    assert 'href="./"' in guide
+    assert "<style>" in guide
+    for section in ("manual-setup", "hosted-renovate", "self-hosted-renovate", "verify-release"):
+        assert f'id="{section}"' in guide
     templates = re.search(r'<script type="application/json" id="wizard-templates">(.*?)</script>', html)
     assert templates is not None
     config = json.loads(templates[1])
