@@ -84,7 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.pr-bot.outputs.token }}
           RELEASE_PR_APP_SLUG: ${{ steps.pr-bot.outputs.app-slug }}
-          RELEASE_OPERATION: ${{ inputs.operation || 'auto-prepare' }}
+          RELEASE_OPERATION: ${{ needs.plan.outputs.operation == 'prepare' && 'auto-prepare' || inputs.operation }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag || inputs.tag }}
           RELEASE_EVENT_SHA: ${{ needs.plan.outputs.sha }}
         run: python3 tools/release-automation.py "$RELEASE_OPERATION" "$RELEASE_TAG"
