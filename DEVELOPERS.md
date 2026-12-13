@@ -22,7 +22,7 @@ node --test tests/test_setup_wizard.mjs
 shellcheck install.sh tools/verify-release-artifacts.sh
 ```
 
-The repository’s own `vendored.json` tracks the Renovate schema. Run `python3 tools/sync-vendored.py --check` to check the copy, or run sync explicitly to refresh it.
+The repository’s own `vendored.json` tracks the Renovate schema and the release contract copied from `repo-template`. Run `python3 tools/sync-vendored.py --check` to verify the copies. Review changes to the release contract and update its source pin and copies together.
 
 Trunk is available for local linting. CI validates the Renovate configs with the version pinned in the CI workflow.
 
@@ -39,7 +39,7 @@ Edit the Mermaid source to change the README diagram. The [publish workflow](.gi
 
 ## Release maintenance
 
-Cut releases from tested `main` commits. The [release workflow](.github/workflows/release.yml) builds both archives and the SBOM, signs and attests the checksums, verifies them, then publishes the assets. See the [user manual](https://forbish.github.io/vendored/guide.html#verify-release) for verification of public downloads.
+Cut releases from tested `main` commits. The [release workflow](.github/workflows/release.yml) uses the shared release gate to validate the numbered changelog section and reuse successful `test`, `lint`, `codeql`, and `pip-audit` checks from GitHub Actions on the tagged commit. It then builds both archives and the SBOM, signs and attests the checksums, verifies them, and publishes the assets. See the [user manual](https://forbish.github.io/vendored/guide.html#verify-release) for verification of public downloads.
 
 Before preparing a release PR, set `__version__` in `tools/sync-vendored.py` to the release version and merge that change. Prepare the release PR with `python3 scripts/release-changelog.py prepare --repository forbish/vendored --tag TAG --previous-tag PREVIOUS`. Review and commit the generated changelog, then confirm CI and security checks passed on the exact commit before tagging. The publisher requires the CLI version and a non-empty changelog section to match the tag.
 

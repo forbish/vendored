@@ -32,15 +32,17 @@ jobs:
                       exit 1
                   fi
 
-    changelog:
+    verify:
         needs: reviewed-tag
-        uses: ./.github/workflows/release-changelog.yml
+        permissions:
+            contents: read
+            checks: read
+        uses: ./.github/workflows/release-gate.yml
         with:
             tag: ${{ github.ref_name }}
-
-    verify:
-        needs: changelog
-        uses: ./.github/workflows/ci.yml
+            profile: source
+            checks: '["test","lint","codeql","pip-audit"]'
+            app-id: 15368
 
     package:
         needs: verify
