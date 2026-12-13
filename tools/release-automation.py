@@ -101,18 +101,49 @@ def release_files(tag, previous, sha):
     review = f"https://github.com/{REPO}/compare/{previous}...{sha}"
     pending = f"- Include the changes through [{sha[:7]}]({review})."
     if current == tag:
-        # The previous release-intent commit was superseded before tagging.
-        # Update its numbered section in a new, checked release-intent PR.
         contract["check"](changelog, tag[1:])
-        heading = next(h for h in contract["sections"](changelog) if h[1] == tag[1:])
-        return {CHANGELOG: changelog[:heading.end()] + f"\n\n{pending}" + changelog[heading.end():]}
+        return {CHANGELOG: refresh_notes(changelog, tag, sha, contract, pending)}
     notes = api(f"{MAIN}/releases/generate-notes", {
         "tag_name": tag, "target_commitish": sha, "previous_tag_name": previous,
         "configuration_file_path": ".github/release.yml",
     })["body"]
     prepared = contract["prepare"](changelog, tag, previous, REPO, f"{pending}\n\n{notes}")
+    heading = next(h for h in contract["sections"](prepared) if h[1] == tag[1:])
+    prepared = prepared[:heading.end()] + f"\n\n{source_marker(sha)}" + prepared[heading.end():]
     new_cli = re.sub(r'^__version__ = ".*"$', f'__version__ = "{tag[1:]}"', cli, count=1, flags=re.M)
     return {CHANGELOG: prepared, CLI: new_cli}
+
+
+def source_marker(sha):
+    return f"<!-- vendored-release-source: {sha} -->"
+
+
+def refresh_notes(changelog, tag, sha, contract, pending):
+    headings = contract["sections"](changelog)
+    index = next(i for i, heading in enumerate(headings) if heading[1] == tag[1:])
+    start = headings[index].end()
+    end = headings[index + 1].start() if index + 1 < len(headings) else len(changelog)
+    body = changelog[start:end]
+    markers = re.findall(r"(?m)^<!-- vendored-release-source: ([a-f0-9]{40}) -->$", body)
+    if len(markers) > 1:
+        raise ValueError("ambiguous release notes source")
+    if markers:
+        marker = source_marker(markers[0])
+        search = f"-S{marker}"
+        body = body.replace(marker, "", 1)
+    else:
+        search = "-G^## " + re.escape(f"[{tag[1:]}]")
+    introduced = git("log", "-1", "--first-parent", search, "--format=%H", sha, "--", CHANGELOG).strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", introduced):
+        raise ValueError("could not identify the commit that prepared the numbered changelog")
+    entries = git("log", "--first-parent", "--reverse", "--format=%H%x09%s", f"{introduced}..{sha}").splitlines()
+    changes = [
+        f"- {subject} ([{commit[:7]}](https://github.com/{REPO}/commit/{commit}))."
+        for commit, _, subject in (entry.partition("\t") for entry in entries)
+    ]
+    additions = "\n".join([source_marker(sha), pending, *changes])
+    return f"{changelog[:start]}\n\n{additions}\n\n{body.strip()}\n\n{changelog[end:]}"
+
 
 
 def prepare(tag, app, automated=False):
@@ -123,7 +154,7 @@ def prepare(tag, app, automated=False):
     files = release_files(tag, previous, sha)
     if main_sha() != sha or latest_release() != previous or existing_tag(tag):
         raise ValueError("main or release state advanced while preparing the release")
-    branch = f"release/{tag}/{sha}" if automated else f"release/{tag}"
+    branch = f"release-auto/{tag}/{sha}" if automated else f"release/{tag}"
     put_pr(
         branch, f"Prepare Vendored {tag}",
         f"Prepare the numbered changelog and CLI version using checked main commit {sha}.",
@@ -143,7 +174,8 @@ def qualified_pr(pr, sha, app):
 
 
 def candidate(pr, sha, app):
-    match = re.fullmatch(rf"release/({TAG})(?:/[0-9a-f]{{40}})?", pr["head"]["ref"])
+    ref = pr["head"]["ref"]
+    match = re.fullmatch(rf"release/({TAG})", ref) or re.fullmatch(rf"release-auto/({TAG})/[0-9a-f]{{40}}", ref)
     if match and qualified_pr(pr, sha, app):
         return match[1]
     return None
@@ -151,7 +183,7 @@ def candidate(pr, sha, app):
 
 def retire_preparations(tag, sha, app):
     for pr in api(f"{MAIN}/pulls?state=open&base=main&per_page=100"):
-        match = re.fullmatch(rf"release/{re.escape(tag)}/([0-9a-f]{{40}})", pr["head"]["ref"])
+        match = re.fullmatch(rf"release-auto/{re.escape(tag)}/([0-9a-f]{{40}})", pr["head"]["ref"])
         if not match or match[1] == sha or pr["user"]["login"] != app:
             continue
         if (pr["head"].get("repo") or {}).get("full_name") != REPO:
@@ -233,6 +265,8 @@ def publish_tag(tag, sha):
     api(f"{MAIN}/git/refs", {"ref": f"refs/tags/{tag}", "sha": sha})
     if api(f"{MAIN}/commits/refs/tags/{tag}")["sha"] != sha:
         raise ValueError("tag read-back did not match the tested commit")
+    if main_sha() != sha:
+        raise ValueError(f"main advanced during reservation of {tag}; the tag stays at {sha}")
     print(f"Created {tag} at {sha}.")
 
 

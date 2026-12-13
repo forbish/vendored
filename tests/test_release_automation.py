@@ -88,7 +88,7 @@ def test_stale_observed_commit_cannot_prepare_or_tag(context, monkeypatch):
 def test_fresh_release_merge_tags_without_preparing_a_successor(context, release_pr, monkeypatch):
     state, files = context
     files[CLI] = '__version__ = "1.1.0"\n'
-    release_pr["head"]["ref"] += "/" + "c" * 40
+    release_pr["head"]["ref"] = "release-auto/v1.1.0/" + "c" * 40
     monkeypatch.setitem(state, "api", lambda _: [release_pr])
     assert AUTOMATION["plan_release"](BOT, SHA) == ("tag", "v1.1.0")
 
@@ -161,11 +161,23 @@ def test_patch_preparation_sets_version_and_checks_numbered_notes(context, monke
 
     files.update(proposed)
     next_sha = "b" * 40
+    intent = "c" * 40
+
+    def history(*args):
+        if args[1] == "-1":
+            assert args[3] == f"-S{AUTOMATION['source_marker'](SHA)}"
+            return intent
+        assert args[-1] == f"{intent}..{next_sha}"
+        return f"{next_sha}\tFix installer when the destination has spaces\n"
+
+    monkeypatch.setitem(state, "git", history)
     refreshed = AUTOMATION["release_files"]("v1.0.2", PREVIOUS, next_sha)
     assert set(refreshed) == {"CHANGELOG.md"}
     assert refreshed["CHANGELOG.md"].count("## [1.0.2]") == 1
     assert f"...{next_sha}" in refreshed["CHANGELOG.md"]
     assert "- An ordinary fix" in refreshed["CHANGELOG.md"]
+    assert "Fix installer when the destination has spaces" in refreshed["CHANGELOG.md"]
+    assert AUTOMATION["source_marker"](SHA) not in refreshed["CHANGELOG.md"]
 
 
 def test_release_preparation_only_accepts_bounded_bot_changes(context, release_pr, monkeypatch):
@@ -175,3 +187,32 @@ def test_release_preparation_only_accepts_bounded_bot_changes(context, release_p
     monkeypatch.setitem(state, "pr_files", lambda _: {"CHANGELOG.md", CLI, "action.yml"})
     with pytest.raises(ValueError, match="unexpected release PR changes"):
         AUTOMATION["plan_release"](BOT, SHA)
+
+
+def test_manual_and_automatic_preparation_use_disjoint_refs(context, monkeypatch):
+    state, _ = context
+    branches = []
+    monkeypatch.setitem(state, "release_files", lambda *_: {})
+    monkeypatch.setitem(state, "retire_preparations", lambda *_: None)
+    monkeypatch.setitem(state, "put_pr", lambda branch, *args, **kwargs: branches.append(branch))
+    AUTOMATION["prepare"]("v1.0.2", BOT)
+    AUTOMATION["prepare"]("v1.0.2", BOT, automated=True)
+    assert branches == ["release/v1.0.2", f"release-auto/v1.0.2/{SHA}"]
+    assert not branches[1].startswith(branches[0] + "/")
+
+
+def test_tag_reservation_reports_a_racing_main_update(context, monkeypatch):
+    state, _ = context
+    tips = iter((SHA, SHA, "d" * 40))
+    monkeypatch.setitem(state, "main_sha", lambda: next(tips))
+    mutations = []
+
+    def api(_path, payload=None):
+        if payload:
+            mutations.append(payload)
+        return {"sha": SHA}
+
+    monkeypatch.setitem(state, "api", api)
+    with pytest.raises(ValueError, match="main advanced during reservation"):
+        AUTOMATION["publish_tag"]("v1.0.2", SHA)
+    assert mutations == [{"ref": "refs/tags/v1.0.2", "sha": SHA}]
