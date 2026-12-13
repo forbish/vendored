@@ -29,9 +29,13 @@ jobs:
       - name: Run tests
         run: python3 -m pytest tests/ -q
       - name: Prepare a consumer checkout without the CLI
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/vendored-consumer"
-          cp --parents vendored.json .github/renovate-schema.json .github/workflows/release-changelog.yml scripts/release-changelog.py "$RUNNER_TEMP/vendored-consumer/"
+          consumer="$RUNNER_TEMP/vendored-consumer"
+          mkdir -p "$consumer"
+          cp vendored.json "$consumer/"
+          jq -j '.vendors[].files[] | .target, "\u0000"' vendored.json |
+            xargs -0 -r cp --parents --preserve=mode -t "$consumer" --
       - name: Verify the consumer's vendored files
         uses: ./
         with:

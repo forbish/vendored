@@ -41,6 +41,7 @@ jobs:
         with:
             tag: ${{ github.ref_name }}
             profile: source
+            # Dependency review is required on PRs and skipped on main pushes.
             checks: '["test","lint","codeql","pip-audit"]'
             app-id: 15368
 
