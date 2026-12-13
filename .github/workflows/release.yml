@@ -24,8 +24,14 @@ jobs:
             - name: Verify tag points to reviewed history
               run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
-    verify:
+    changelog:
         needs: reviewed-tag
+        uses: ./.github/workflows/release-changelog.yml
+        with:
+            tag: ${{ github.ref_name }}
+
+    verify:
+        needs: changelog
         uses: ./.github/workflows/ci.yml
 
     package:
