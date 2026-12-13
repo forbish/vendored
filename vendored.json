@@ -39,6 +39,12 @@
           "target": "scripts/release-gate.py",
           "digest": "sha256:15a684dbf076949aac419e16301c8768075cf195a846561f2f61d0815406b286",
           "digestSource": "https://raw.githubusercontent.com/forbish/repo-template/f92cafcd8a98f9449fb25a9621f230c19c8755d3/release/release-gate.py"
+        },
+        {
+          "source": "release/open-pages-pin-pr.py",
+          "target": "scripts/open-pages-pin-pr.py",
+          "digest": "sha256:ab422bac69c78f61fc0101e0cf05232dfad9cde36219a413971f801b0363e9ae",
+          "digestSource": "https://raw.githubusercontent.com/forbish/repo-template/f92cafcd8a98f9449fb25a9621f230c19c8755d3/release/open-pages-pin-pr.py"
         }
       ],
       "currentDigest": "f92cafcd8a98f9449fb25a9621f230c19c8755d3",

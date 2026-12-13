@@ -4,3 +4,4 @@
 .github/workflows/release-gate.yml text eol=lf
 scripts/release-changelog.py text eol=lf
 scripts/release-gate.py text eol=lf
+scripts/open-pages-pin-pr.py text eol=lf

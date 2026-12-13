@@ -42,7 +42,7 @@ jobs:
             tag: ${{ github.ref_name }}
             profile: source
             # Dependency review is required on PRs and skipped on main pushes.
-            checks: '["test","lint","codeql","pip-audit"]'
+            checks: '["test","lint","build-archives","codeql","pip-audit"]'
             app-id: 15368
 
     package:
@@ -58,10 +58,7 @@ jobs:
               with:
                   persist-credentials: false
             - name: Build release artifacts
-              run: |
-                  mkdir -p dist
-                  git archive --format=tar.gz --prefix="vendored-${GITHUB_REF_NAME#v}/" -o "dist/vendored-${GITHUB_REF_NAME}.tar.gz" HEAD
-                  git archive --format=zip --prefix="vendored-${GITHUB_REF_NAME#v}/" -o "dist/vendored-${GITHUB_REF_NAME}.zip" HEAD
+              run: bash tools/build-release-archives.sh dist "$GITHUB_REF_NAME"
             - name: Generate SBOM
               uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
               with:
@@ -112,4 +109,6 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_TAG: ${{ github.ref_name }}
-              run: gh workflow run release-automation.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=promote -f "tag=$RELEASE_TAG"
+              run: |
+                  gh workflow run release-automation.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=promote -f "tag=$RELEASE_TAG"
+                  gh workflow run release-automation.yml --repo "$GITHUB_REPOSITORY" --ref main -f operation=reconcile
