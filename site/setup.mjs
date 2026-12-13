@@ -280,8 +280,8 @@ export function generateFiles(settings, templates, manifest = addFile({ vendors:
   manifest = withCliCopy(manifest, settings, templates.cliTag);
   if (mode === 'self-hosted') manifest = withUnambiguousRenovateIds(manifest);
 
-  // A literal plus in a valid Git branch is a pattern operator in Actions.
-  const branchPattern = branch.replace(/\+/g, '\\+');
+  // Escape the pattern operator and its escape character before YAML quoting.
+  const branchPattern = branch.replace(/[\\+]/g, '\\$&');
   const files = {
     'vendored.json': json({ $schema: templates.manifestSchema, ...manifest }),
     [driftPath]: templates.drift.replace('branches: [main]', `branches: [${JSON.stringify(branchPattern)}]`),
