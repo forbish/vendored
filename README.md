@@ -1,5 +1,8 @@
 # Vendored
 
+> [!IMPORTANT]
+> This project has been renamed and can now be found at [forbish/contractor](https://github.com/forbish/contractor)
+
 A Renovate extension that keeps files from third-party vendors up to date in your repository. Renovate finds new versions, and Vendored copies the pinned files into Git and checks them for drift.
 
 [![CI](https://github.com/forbish/vendored/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/forbish/vendored/actions/workflows/ci.yml)
